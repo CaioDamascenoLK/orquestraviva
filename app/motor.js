@@ -405,6 +405,31 @@ const OV = (() => {
           add(grau(m, g0 + 4, oit), 0, 1.4, 96);
           if (c.cluster) add(grau(m, g0, oit) + 1, 0, 1.4, 90);
           break;
+        case 'tema': {
+          // seções de 2 voltas do tema; cada seção usa uma variação (a primeira é sempre o original)
+          const nb = c.compassos, sec = Math.floor(k / (nb * 2)), rs = rng(sem, sec, 313);
+          const VAR = ['original', 'acorde', 'invertido', 'aumentado', 'sequencia', 'oitava'];
+          let v = sec === 0 ? 'original' : VAR[1 + Math.floor(rs() * (VAR.length - 1))];
+          if (c.resposta) { if (t < 0.62 || sec === 0) break; v = ['acorde', 'oitava', 'original'][sec % 3]; }
+          const aum = v === 'aumentado' ? 2 : 1, j = Math.floor(k / aum) % nb, sub = k % aum;
+          const g1 = c.motivo[0][2], gAc = g0 - m.prog[0];
+          let mot = c.motivo;
+          if (v === 'sequencia') { const meia = Math.max(1, Math.ceil(c.motivo.length / 2)); const f = c.motivo.slice(0, meia), larg = Math.max(...f.map(x => x[0] + x[1])) || B; mot = []; for (let q = 0; q * larg < nb * B; q++) for (const x of f) mot.push([x[0] + q * larg, x[1], x[2] - q]); }
+          // resposta entra meio compasso atrasada, uma terça acima (cânone)
+          const atraso = c.resposta ? B / 2 : 0;
+          for (const [b0, d0, g] of mot) {
+            const b = (b0 + atraso) / aum * 1, bAbs = b0 * aum + atraso, ini = (j * aum + sub) * B, ini2 = ini + B;
+            void b;
+            if (bAbs < ini || bAbs >= ini2) continue;
+            let gg = g;
+            if (v === 'acorde') gg = g + gAc;
+            if (v === 'invertido') gg = g1 - (g - g1) + gAc;
+            if (c.resposta) gg += 2;
+            const oitX = (v === 'oitava' ? 1 : 0) + (c.desloca || 0);
+            add(grau(m, gg, oit + oitX), bAbs - ini, Math.max(0.3, d0 * aum * (INST[c.inst] && INST[c.inst][4] ? 1.04 : 0.9)), 96);
+          }
+          break;
+        }
         case 'melodia': {
           // frases de 2 compassos: pergunta e resposta, às vezes descansa
           const fr = Math.floor(k / 2), rf = rng(sem, fr, ci, 991), toca = rf() < (c.dens || 0.5) * (0.6 + 0.4 * t) + 0.15;
@@ -581,7 +606,11 @@ const OV = (() => {
       this.notaOff(chave);
       if (!pronto(inst)) { carregaInst(a, inst); return; }
       const g = a.createGain(); g.gain.value = vol; g.connect(this.vivoBus().entrada);
-      const v = new Voz(a, g, inst, Math.max(0, Math.min(127, n)), a.currentTime + 0.005, vel, null);
+      // nota fora da extensão do instrumento vai pra oitava dele (tuba no Dó central ficava fina e baixinha,
+      // tímpano lá em cima virava só um estalo)
+      const [lo, hi] = INST[inst]; let nn = Math.max(0, Math.min(127, n));
+      if (hi - lo >= 12) { while (nn < lo - 2) nn += 12; while (nn > hi + 2) nn -= 12; } else nn = Math.max(lo - 5, Math.min(hi + 5, nn));
+      const v = new Voz(a, g, inst, nn, a.currentTime + 0.005, vel, null);
       if (!v.ok) return;
       v.estender(a.currentTime + 1.2); v.g = g; v.criada = Date.now(); v.inst = inst; v.n = n; v.t = a.currentTime; v.vel = vel;
       this.vozesVivo.set(chave, v);

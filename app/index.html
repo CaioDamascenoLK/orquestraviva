@@ -14,6 +14,7 @@
   <div class="topo-acoes">
     <button class="btn grav" id="gravar" title="Gravar o que está tocando (F9)"><i></i><span>Gravar</span></button>
     <button class="btn" id="exportar" title="Gerar um arquivo que repete sem corte, pra jogos">Exportar pra jogo</button>
+    <button class="btn jogo" id="jogos" title="Deixar um jogo controlar a música ao vivo"><i></i>🎮 Jogos</button>
     <label class="campo-mini" title="Pra onde o som vai"><span>Saída</span><select id="saida"><option value="">Padrão do sistema</option></select></label>
     <label class="campo-mini vol"><span>Volume</span><input type="range" id="volume" min="0" max="100" value="85"></label>
   </div>
@@ -25,7 +26,8 @@
       <h2>Compor uma música nova</h2>
       <div class="humores" id="humores"></div>
       <button class="btn pri grande" id="compor"><span class="dado">🎲</span> Compor</button>
-      <p class="dica">Sorteia escala, andamento, acordes e instrumentos que combinam. Gostou? Salve com ★.</p>
+      <button class="btn grande tema-btn" id="tema"><span>🎵</span> <span id="tema-txt">Compor a partir do meu tema</span></button>
+      <p class="dica" id="tema-dica">Sorteia escala, andamento, acordes e instrumentos que combinam. Ou toque uma melodia curta (teclado MIDI, do PC ou o piano lá embaixo) e a orquestra desenvolve ela. Gostou? Salve com ★.</p>
     </section>
     <section class="bloco"><div class="bloco-cab"><h2>Partituras</h2><button class="btn mini" id="nova-ptr">+ Nova</button></div><div class="lista" id="partituras"></div></section>
     <section class="bloco"><div class="bloco-cab"><h2>Peças MIDI</h2><button class="btn mini" id="abrir-midi">Abrir .mid</button></div><div class="lista" id="pecas"></div><input type="file" id="arq-midi" accept=".mid,.midi,audio/midi" multiple hidden></section>
@@ -109,6 +111,21 @@
     <div class="linha"><label class="chk"><input type="radio" name="e-fmt" value="wav" checked><span>WAV (loop perfeito)</span></label><label class="chk"><input type="radio" name="e-fmt" value="mp3"><span>MP3 (menor, pode ter um respiro no loop)</span></label></div>
     <div class="barra" id="e-barra" hidden><i></i></div>
     <div class="linha fim"><button class="btn" data-fechar>Cancelar</button><button class="btn pri" id="e-ir">Gerar arquivo</button></div>
+  </div>
+</div>
+
+<div class="modal" id="m-jogos" hidden>
+  <div class="caixa larga">
+    <h2>Trilha adaptativa pros seus jogos</h2>
+    <p>Com a Orquestra Viva aberta, o seu jogo manda na música ao vivo: troca de clima quando o chefe aparece, sobe a tensão quando a vida cai, dá uma virada quando abre a porta. A música muda sem corte, igual jogo grande.</p>
+    <p class="dica" id="j-status">Nenhum jogo mandou nada ainda.</p>
+    <div class="abas-cod" role="tablist"><button data-cod="js" aria-pressed="true">JavaScript (Rune Engine)</button><button data-cod="godot" aria-pressed="false">Godot</button><button data-cod="unity" aria-pressed="false">Unity</button><button data-cod="curl" aria-pressed="false">Qualquer coisa (HTTP)</button></div>
+    <pre class="codigo" id="j-codigo"></pre>
+    <div class="linha"><button class="btn" id="j-copiar">Copiar</button><button class="btn" id="j-baixar">Baixar orquestra-viva.js</button><button class="btn" id="j-testar">Testar: tensão 90 + virada</button></div>
+    <details class="dica"><summary>Tudo que dá pra mandar</summary>
+      <p><b>musica</b>: nome ou id de uma música (pronta ou das Minhas), <code>compor</code> ou <code>compor:epico</code> pra compor uma nova, ou <code>null</code> pra parar · <b>tensao</b>, <b>energia</b>, <b>brilho</b>, <b>volume</b>: 0 a 100 · <b>pad</b>: <code>virada</code>, <code>silencio</code> ou <code>final</code> · <b>semente</b>: número, pra música composta sair sempre igual. Endereço: <code id="j-url"></code>/api/controle (POST com JSON ou GET com parâmetros). O estado atual sai em /api/estado.</p>
+    </details>
+    <div class="linha fim"><button class="btn" data-fechar>Fechar</button></div>
   </div>
 </div>
 

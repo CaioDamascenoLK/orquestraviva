@@ -278,6 +278,97 @@ const COMPOSITOR = (() => {
     const h = m.humor && HUMORES[m.humor] ? HUMORES[m.humor].nome : null;
     return [h || m.desc, OV.NOTAS[m.raiz % 12] + ' ' + (OV.NOMES_MODO[m.modo] || m.modo), Math.round(m.bpm) + ' bpm' + (m.comp === 3 ? ' · 3/4' : '')].filter(Boolean).join(' · ');
   }
-  return { BIBLIOTECA, HUMORES, HUMOR_IDS, compor, resumo };
+  /* ---------- desenvolver um tema ----------
+     Você toca uma melodia curta; aqui ela vira uma peça: a gente descobre a tonalidade, encaixa as
+     notas no tempo, escolhe acordes que combinam com a primeira nota e monta uma orquestra em volta.
+     O motor (tipo de camada 'tema') toca o tema com variações: original, transposto pro acorde,
+     invertido, aumentado (notas o dobro mais longas), fragmentado em sequência e uma oitava acima. */
+  const PERFIL_MAIOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+  const PERFIL_MENOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+  function correl(a, b) { const ma = a.reduce((x, y) => x + y) / 12, mb = b.reduce((x, y) => x + y) / 12; let n = 0, da = 0, db = 0; for (let i = 0; i < 12; i++) { n += (a[i] - ma) * (b[i] - mb); da += (a[i] - ma) ** 2; db += (b[i] - mb) ** 2; } return n / Math.sqrt(da * db || 1); }
+  // tonalidade pelo método de Krumhansl: compara quanto cada nota aparece com o "perfil" de cada tom
+  function tonalidade(notas) {
+    const h = new Array(12).fill(0);
+    notas.forEach((x, i) => { h[x.n % 12] += x.d + (i === 0 || i === notas.length - 1 ? 0.5 : 0); });
+    let melhor = { r: -2 };
+    for (let t = 0; t < 12; t++) for (const [modo, perf] of [['maior', PERFIL_MAIOR], ['menor', PERFIL_MENOR]]) {
+      const r = correl(h, perf.map((_, i) => perf[(i - t + 12) % 12]));
+      if (r > melhor.r) melhor = { r, t, modo };
+    }
+    // menor com a sétima subindo (ex.: Sol# em Lá menor) soa melhor como menor harmônica
+    if (melhor.modo === 'menor' && h[(melhor.t + 11) % 12] > h[(melhor.t + 10) % 12]) melhor.modo = 'harmonica';
+    return melhor;
+  }
+  // notas em segundos (tocadas ao vivo) -> tempos: acha o pulso pela mediana dos intervalos e encaixa em colcheias
+  function quantiza(notasSeg) {
+    const ns = notasSeg.slice().sort((a, b) => a.t - b.t); if (!ns.length) return { notas: [], bpm: 100 };
+    const iois = []; for (let i = 1; i < ns.length; i++) { const d = ns[i].t - ns[i - 1].t; if (d > 0.08) iois.push(d); }
+    iois.sort((a, b) => a - b);
+    let pulso = iois.length ? iois[Math.floor(iois.length / 2)] : 0.5;
+    while (pulso < 0.33) pulso *= 2; while (pulso > 0.95) pulso /= 2;
+    const t0 = ns[0].t, notas = [];
+    for (const x of ns) {
+      const b = Math.round((x.t - t0) / pulso * 2) / 2;
+      if (notas.some(y => y.b === b && y.n === x.n)) continue;
+      notas.push({ b, d: Math.max(0.5, Math.round((x.dur || pulso) / pulso * 2) / 2), n: x.n });
+    }
+    // acorde tocado junto: fica só a nota mais aguda (a melodia)
+    const porB = new Map(); for (const x of notas) if (!porB.has(x.b) || porB.get(x.b).n < x.n) porB.set(x.b, x);
+    const mel = [...porB.values()].sort((a, b) => a.b - b.b);
+    for (let i = 0; i < mel.length - 1; i++) mel[i].d = Math.min(mel[i].d, mel[i + 1].b - mel[i].b) || 0.5;
+    return { notas: mel, bpm: Math.round(Math.max(56, Math.min(150, 60 / pulso))) };
+  }
+  function desenvolverTema(notas, { bpm = 100, humor = null, semente = 0, nome = null } = {}) {
+    // notas: [{ b: início em tempos, d: duração em tempos, n: nota MIDI }]
+    notas = notas.filter(x => x.d > 0).sort((a, b) => a.b - b.b);
+    if (notas.length < 2) throw new Error('Toque pelo menos duas notas pro tema.');
+    const ini = notas[0].b; notas = notas.map(x => ({ ...x, b: x.b - ini }));
+    const ton = tonalidade(notas), md = OV.MODOS[ton.modo];
+    // raiz perto do registro do tema, uma oitava abaixo (o tema fica por cima)
+    const media = notas.reduce((s, x) => s + x.n, 0) / notas.length;
+    let raiz = ton.t + 12 * Math.floor((media - 12 - ton.t) / 12); if (raiz < 40) raiz += 12; if (raiz > 55) raiz -= 12;
+    // cada nota vira grau da escala (a nota fora da escala vai pra vizinha mais perto)
+    const grauDe = n => { const rel = n - raiz, oit = Math.floor(rel / 12), pc = ((rel % 12) + 12) % 12; let gi = 0, dist = 99; md.forEach((v, i) => { const d = Math.abs(v - pc); if (d < dist) { dist = d; gi = i; } }); return oit * md.length + gi; };
+    const motivo = notas.map(x => [x.b, x.d, grauDe(x.n)]);
+    const fim = Math.max(...notas.map(x => x.b + x.d));
+    const humorAuto = humor || (ton.modo === 'maior' ? (bpm >= 108 ? 'aventura' : bpm >= 84 ? 'alegre' : 'calmo') : (bpm >= 108 ? 'epico' : bpm >= 76 ? 'misterioso' : 'melancolico'));
+    const base = compor(semente || ((Math.random() * 4294967295) >>> 0), humorAuto);
+    const comp = 4, compassos = Math.max(1, Math.min(4, Math.ceil(fim / comp)));
+    // acordes: o primeiro é o da tônica; o resto vem do banco da escala
+    const r = rng(base.semente, 77);
+    // acordes: pra cada compasso do tema, o acorde da escala que mais "abraça" as notas dele
+    // (notas longas e nos tempos fortes contam mais); o primeiro compasso puxa pra tônica e o último pra V ou I
+    const cands = ton.modo === 'maior' ? [0, 3, 4, 5, 1, 2] : [0, 3, 4, 5, 6, 2];
+    const prog = [];
+    for (let j = 0; j < compassos; j++) {
+      const doCompasso = motivo.filter(([b]) => b >= j * comp && b < (j + 1) * comp);
+      let melhor = 0, nota = -1;
+      for (const d of cands) {
+        let sc = 0;
+        for (const [b, dur, g] of doCompasso) { const gg = ((g % 7) + 7) % 7; if ([d, (d + 2) % 7, (d + 4) % 7].includes(gg)) sc += dur * (b % 2 === 0 ? 1.5 : 1); }
+        if (j === 0 && d === 0) sc += 1.2; if (j === compassos - 1 && (d === 4 || d === 0)) sc += 0.6;
+        if (j > 0 && d === prog[j - 1]) sc -= 0.8; // não repetir o mesmo acorde à toa
+        sc += r() * 0.3;
+        if (sc > nota) { nota = sc; melhor = d; }
+      }
+      prog.push(melhor);
+    }
+    if (prog.length === 1) prog.push(prog[0] === 0 ? 4 : 0);
+    // a orquestra do humor, menos as melodias soltas (o tema ocupa o lugar delas)
+    const camadas = base.camadas.filter(c => c.tipo !== 'melodia');
+    const H = HUMORES[humorAuto], mel = H.melodia.map(x => x[0]);
+    const instTema = mel[0], instResposta = mel.find(i => i !== instTema) || 'violin';
+    const oitTema = Math.round((media - (raiz + 12)) / 12);
+    camadas.push({ tipo: 'tema', inst: instTema, oit: 0, de: 0, vol: 0.62, motivo, compassos, desloca: oitTema });
+    camadas.push({ tipo: 'tema', inst: instResposta, oit: 0, de: 0.62, vol: 0.45, motivo, compassos, desloca: oitTema, resposta: true });
+    const nomes = ['Tema', 'Variações sobre um tema', 'Fantasia', 'Canção'];
+    return {
+      id: 't' + base.semente.toString(36), nome: nome || `${nomes[Math.floor(r() * nomes.length)]} em ${OV.NOTAS[ton.t]} ${OV.NOMES_MODO[ton.modo]}`,
+      desc: H.nome, humor: humorAuto, semente: base.semente, raiz, modo: ton.modo, bpm: Math.round(bpm), comp, prog, porAcorde: 1,
+      ganho: base.ganho, camadas, composta: true, tema: true
+    };
+  }
+
+  return { BIBLIOTECA, HUMORES, HUMOR_IDS, compor, resumo, desenvolverTema, quantiza, tonalidade };
 })();
 if (typeof module !== 'undefined') module.exports = COMPOSITOR;

@@ -13,6 +13,7 @@ Também roda no navegador: `node servidor.js` e abra http://localhost:47900.
 ## O que dá pra fazer
 
 - **Compor uma música nova:** escolha um humor (Épico, Aventura, Sombrio, Alegre, Misterioso, Melancólico, Calmo, Oriental, Ficção científica, Medieval) ou deixe em Qualquer, e toque em **Compor**. Ele sorteia escala, andamento, acordes e instrumentos dentro de regras que sempre combinam. Gostou? **★** guarda nas Minhas músicas.
+- **Compor a partir do seu tema:** toque uma melodia curta (teclado MIDI, do PC ou o piano da tela) e a orquestra descobre a tonalidade, escolhe acordes que abraçam as suas notas e desenvolve o tema com variações: original, transposto, invertido, aumentado, em sequência e em cânone com uma resposta. Na partitura, **🎵 Virar música** faz o mesmo com o que você escreveu.
 - **8 músicas prontas** (as mesmas climas da Mesa Viva).
 - **Mexer ao vivo:**
   - **Tensão:** quantos instrumentos entram.
@@ -26,6 +27,20 @@ Também roda no navegador: `node servidor.js` e abra http://localhost:47900.
 - **Gravar (F9):** salva o que tocou em **WAV**, **MP3** e **MIDI** (uma trilha por instrumento, abre no FL Studio, Reaper e MuseScore).
 - **Exportar pra jogo:** gera um arquivo que **repete sem emenda** (o fim encaixa no começo), pronto pra deixar em loop.
 - **Saída de áudio:** escolha pra onde vai o som (ex.: um cabo virtual pra mandar pro Discord ou pro OBS).
+
+## Trilha adaptativa pros seus jogos
+
+Com a Orquestra Viva aberta, o jogo manda na música ao vivo pelo endereço `http://localhost:47900/api/controle`: troca de clima, sobe a tensão, dá uma virada, termina. Dá pra mandar de JavaScript (Rune Engine, Phaser, navegador), Godot, Unity ou qualquer coisa que faça um pedido HTTP. No app, o botão **🎮 Jogos** tem os exemplos prontos e a biblioteca `orquestra-viva.js`:
+
+```js
+OrquestraViva.musica('Exploração', { tensao: 20 });
+OrquestraViva.tensao(100 - jogador.vida);   // pode chamar todo quadro
+OrquestraViva.virada();
+OrquestraViva.musica('Combate', { tensao: 70, energia: 80 });
+OrquestraViva.final();
+```
+
+Campos: `musica` (nome ou id, `compor:epico` pra compor uma nova, `null` pra parar), `tensao`, `energia`, `brilho`, `volume` (0 a 100), `pad` (`virada`, `silencio`, `final`) e `semente`. O estado atual sai em `/api/estado`. O servidor só escuta o próprio computador.
 
 ## Para desenvolver
 

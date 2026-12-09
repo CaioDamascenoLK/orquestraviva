@@ -302,7 +302,7 @@ const PARTITURA = (() => {
         <input class="pt-titulo" id="pt-titulo" maxlength="80" aria-label="Título">
         <label class="campo-mini"><span>Andamento</span><input type="number" id="pt-bpm" min="30" max="240" step="1"></label>
         <label class="campo-mini"><span>Compasso</span><select id="pt-comp"><option value="2">2/4</option><option value="3">3/4</option><option value="4">4/4</option><option value="5">5/4</option><option value="6">6/4</option></select></label>
-        <div class="pt-acoes"><button class="btn pri" id="pt-tocar">▶ Tocar</button><button class="btn" id="pt-xml">MusicXML</button><button class="btn" id="pt-mid">MIDI</button></div>
+        <div class="pt-acoes"><button class="btn pri" id="pt-tocar">▶ Tocar</button><button class="btn" id="pt-tema" title="Usar a pauta escolhida como tema e a orquestra desenvolve">🎵 Virar música</button><button class="btn" id="pt-xml">MusicXML</button><button class="btn" id="pt-mid">MIDI</button></div>
       </div>
       <div class="pt-barra" id="pt-barra">
         <div class="grupo">${FIGURAS.map(([v, nm], i) => `<button data-fig="${v}" title="${nm} (${i + 1})"><span class="smufl fig">${v === 16 ? G.inteira : v === 8 ? G.minima : G.preta}${v <= 2 ? `<span class="band">${v === 2 ? G.bandeira8c : G.bandeira16c}</span>` : ''}</span></button>`).join('')}</div>
@@ -329,6 +329,14 @@ const PARTITURA = (() => {
           case 'pt-tocar': tocar(); renderBarra(); return;
           case 'pt-add': { const inst = 'string_ensemble_1'; E.p.pautas.push({ inst, clave: claveDe(inst), notas: [] }); E.pauta = E.p.pautas.length - 1; mudou(); syncCampos(); desenha(); return; }
           case 'pt-del': if (E.p.pautas.length > 1) { E.p.pautas.splice(E.pauta, 1); E.pauta = Math.max(0, E.pauta - 1); E.sel = null; mudou(); syncCampos(); desenha(); } return;
+          case 'pt-tema': {
+            const pt = E.p.pautas[E.pauta];
+            if (pt.notas.length < 2) { ctx.toast('Escreva pelo menos duas notas nesta pauta.', true); return; }
+            // acordes: fica a nota mais aguda de cada tempo (a melodia)
+            const porT = new Map(); for (const x of pt.notas) if (!porT.has(x.t) || porT.get(x.t).n < x.n) porT.set(x.t, x);
+            ctx.virarMusica([...porT.values()].map(x => ({ b: x.t / 4, d: x.d / 4, n: x.n })), E.p.bpm, E.p.titulo === 'Partitura sem nome' ? null : E.p.titulo);
+            return;
+          }
           case 'pt-xml': ctx.baixar(new Blob([musicXML(E.p)], { type: 'application/vnd.recordare.musicxml+xml' }), E.p.titulo + '.musicxml'); return;
           case 'pt-mid': ctx.baixar(new Blob([MIDI.escrever(paraNotas(E.p), { bpm: E.p.bpm, nome: E.p.titulo })], { type: 'audio/midi' }), E.p.titulo + '.mid'); return;
         }

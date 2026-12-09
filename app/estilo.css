@@ -184,3 +184,19 @@ input[type=range]{accent-color:var(--ouro)}
 #pt-svg .pauta:not(.ativa) .linha{stroke:#a59ea8}
 #pt-svg .cursor{fill:rgba(232,163,61,.18);stroke:rgba(201,131,32,.7);stroke-width:1}
 #pt-svg .tocando{fill:#c8152f}
+
+.tema-btn{font-size:15px}
+.tema-btn.on{border-color:var(--vinho-hi);background:#3a0a13;color:#ffd6dc;animation:pulsa 1.2s ease-in-out infinite}
+@keyframes pulsa{50%{box-shadow:0 0 18px -4px var(--vinho-hi)}}
+
+.btn.jogo{display:flex;align-items:center;gap:6px}
+.btn.jogo i{width:8px;height:8px;border-radius:50%;background:var(--linha2);transition:background .2s,box-shadow .2s}
+.btn.jogo.vivo i{background:#3ddc84}
+.btn.jogo.bateu i{background:#7dffb8;box-shadow:0 0 10px #3ddc84}
+.caixa.larga{width:min(760px,94vw);max-height:90vh;overflow:auto}
+.abas-cod{display:flex;gap:4px;flex-wrap:wrap}
+.abas-cod button{border:1px solid var(--linha2);background:var(--fundo);border-radius:7px;padding:5px 10px;font-size:12.5px;color:var(--dim)}
+.abas-cod button[aria-pressed=true]{border-color:var(--ouro);color:var(--ouro2);background:var(--ouro-fundo)}
+.codigo{background:#07060a;border:1px solid var(--linha);border-radius:10px;padding:12px 14px;font:12.5px/1.5 ui-monospace,Consolas,monospace;color:#d8d2c6;overflow:auto;margin:0;white-space:pre}
+details summary{cursor:pointer;color:var(--texto)}
+code{font-family:ui-monospace,Consolas,monospace;color:var(--ouro2)}

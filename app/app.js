@@ -65,6 +65,30 @@
     motor.tocar(m, S.atual.semente);
     renderTudo();
   }
+  /* ---------- compor a partir do seu tema ---------- */
+  const TEMA = { on: false, notas: [] };
+  function alternaTema() {
+    if (!TEMA.on) {
+      TEMA.on = true; TEMA.notas = [];
+      $('#tema').classList.add('on'); $('#tema-txt').textContent = 'Gravando… toque e clique pra terminar';
+      if (!S.av.pc && !$('#av-midi').textContent.includes('🎹')) toast('Toque no piano lá embaixo, ligue o teclado do PC ou use um teclado MIDI.');
+      return;
+    }
+    TEMA.on = false; $('#tema').classList.remove('on'); $('#tema-txt').textContent = 'Compor a partir do meu tema';
+    for (const x of TEMA.notas) if (x.dur == null) x.dur = A.currentTime - x.t;
+    if (TEMA.notas.length < 2) return toast('Toque pelo menos duas notas pro tema.', true);
+    const q = COMPOSITOR.quantiza(TEMA.notas);
+    temaParaMusica(q.notas, q.bpm);
+  }
+  function temaParaMusica(notas, bpm, nome) {
+    try {
+      const m = COMPOSITOR.desenvolverTema(notas, { bpm, humor: S.humor || null, nome });
+      S.recentes.unshift(m); S.recentes = S.recentes.slice(0, 8);
+      if (S.modo !== 'palco') trocaModo('palco');
+      tocarMusica(m, m.semente);
+      toast('Tema em ' + COMPOSITOR.resumo(m).split(' · ').slice(1).join(' · ') + '. Suba a tensão pra ouvir as variações!');
+    } catch (e) { toast(e.message, true); }
+  }
   function compor() {
     const m = COMPOSITOR.compor(0, S.humor || null);
     S.recentes.unshift(m); S.recentes = S.recentes.slice(0, 8);
@@ -111,14 +135,14 @@
         <span class="c-papel">${esc(PAPEIS[c.tipo] || c.tipo)}${dentro ? '' : ` · entra em ${Math.ceil((c.de || 0) * 100)}`}</span></div>`;
     }).join('');
   }
-  const PAPEIS = { drone: 'nota de fundo', pad: 'acordes longos', tremolo: 'trêmulo', ostinato: 'ostinato', arpejo: 'arpejo', acordes: 'ritmo de acordes', baixo: 'baixo', pulso: 'percussão', bateria: 'bateria', golpe: 'golpes', melodia: 'melodia' };
+  const PAPEIS = { tema: 'seu tema', drone: 'nota de fundo', pad: 'acordes longos', tremolo: 'trêmulo', ostinato: 'ostinato', arpejo: 'arpejo', acordes: 'ritmo de acordes', baixo: 'baixo', pulso: 'percussão', bateria: 'bateria', golpe: 'golpes', melodia: 'melodia' };
   function renderTudo() { renderListas(); renderTopo(); renderCamadas(); }
 
   // sliders
   function ligaSlider(id, k) {
     const r = $('#' + id), o = r.parentElement.querySelector('output');
     r.value = S.p[k]; o.textContent = S.p[k];
-    r.addEventListener('input', () => { S.p[k] = +r.value; o.textContent = r.value; motor.set(k, S.p[k] / 100); LS.set('ov.p', S.p); if (k === 'tensao') renderCamadas(); });
+    r.addEventListener('input', () => { S.p[k] = +r.value; o.textContent = r.value; motor.set(k, S.p[k] / 100); LS.set('ov.p', S.p); if (k === 'tensao') renderCamadas(); mandaEstado(); });
   }
   ligaSlider('p-tensao', 'tensao'); ligaSlider('p-energia', 'energia'); ligaSlider('p-brilho', 'brilho');
 
@@ -322,10 +346,11 @@
     const k = orig + ':' + n; if (SEG.has(k)) offAgora(k);
     const soa = S.av.escala ? OV.naEscala(musicaAtual(), n) : n;
     SEG.set(k, soa); PEDAL.presas.delete(k); acorda();
+    if (TEMA.on) TEMA.notas.push({ k, n: soa, t: A.currentTime, dur: null });
     motor.notaOn(k, S.av.inst, soa, vel, S.av.vol / 100); pinta(n, true);
     if (S.modo === 'partitura') PARTITURA.entrada(soa);
   }
-  function offAgora(k) { if (!SEG.has(k)) return; SEG.delete(k); motor.notaOff(k); }
+  function offAgora(k) { if (!SEG.has(k)) return; SEG.delete(k); motor.notaOff(k); if (TEMA.on) { const x = [...TEMA.notas].reverse().find(y => y.k === k && y.dur == null); if (x) x.dur = A.currentTime - x.t; } }
   function off(orig, n) { const k = orig + ':' + n; pinta(n, false); if (PEDAL.on) { PEDAL.presas.add(k); return; } offAgora(k); }
   function pedal(v) { PEDAL.on = v; if (!v) { for (const k of PEDAL.presas) offAgora(k); PEDAL.presas.clear(); } }
   function soltaTudo() { PEDAL.on = false; PEDAL.presas.clear(); for (const k of [...SEG.keys()]) offAgora(k); $$('#piano .on').forEach(e => e.classList.remove('on')); }
@@ -423,6 +448,7 @@
       case 'gravar': return alternaGravar();
       case 'exportar': return abrirExportar();
       case 'e-ir': return exportar();
+      case 'tema': return alternaTema();
       case 'nova-ptr': return abrirPartitura(PARTITURA.nova());
       case 'na-partitura': { const pc = S.atual.peca, mud = pc.mudos || new Set(); return abrirPartitura(PARTITURA.deNotas(pc.notas.filter(x => !x.inst.startsWith('bateria:') && !mud.has(x.inst)).map(x => ({ ...x, inst: (pc.troca && pc.troca[x.inst]) || x.inst })), { bpm: pc.bpm, titulo: pc.nome })); }
       case 'abrir-midi': $('#arq-midi').value = ''; $('#arq-midi').click(); return;
@@ -459,6 +485,7 @@
   PARTITURA.montar($('#partitura'), {
     motor, A, toast,
     // a partitura vai tocar: para a música e o MIDI que estiverem tocando
+    virarMusica: (notas, bpm, titulo) => temaParaMusica(notas, bpm, titulo),
     antesDeTocar: () => { if (motor.musica) motor.parar(0.4); if (tocador.tocando) { tocador.pausa = tocador.posicao; tocador.parar(); } renderTopo(); }, baixar: (blob, nome) => GRAVAR.baixar(blob, GRAVAR.nomeArquivo(nome.replace(/\.[a-z]+$/, '')) + nome.match(/\.[a-z]+$/)[0]),
     salvar: p => { const i = S.partituras.findIndex(x => x.id === p.id), c = JSON.parse(JSON.stringify(p)); if (i >= 0) S.partituras[i] = c; else S.partituras.unshift(c); if (!LS.set('ov.partituras', S.partituras)) toast('Sem espaço pra guardar mais partituras.', true); renderListas(); }
   });
@@ -475,6 +502,104 @@
     trocaModo('partitura');
   }
   document.addEventListener('ptr-tocando', () => {});
+
+  /* ---------- trilha adaptativa: o jogo manda ---------- */
+  const semAcento = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  function achaMusica(nome) {
+    const q = semAcento(nome), todas = [...Object.values(COMPOSITOR.BIBLIOTECA), ...S.minhas, ...S.recentes];
+    return todas.find(m => semAcento(m.id) === q) || todas.find(m => semAcento(m.nome) === q) || todas.find(m => semAcento(m.nome).includes(q));
+  }
+  let ultimoJogo = 0;
+  function aplicaControle(c) {
+    ultimoJogo = Date.now();
+    const b = $('#jogos'); b.classList.add('vivo', 'bateu'); setTimeout(() => b.classList.remove('bateu'), 250);
+    for (const k of ['tensao', 'energia', 'brilho']) if (c[k] !== undefined) { S.p[k] = Math.round(c[k]); const r = $('#p-' + k); r.value = S.p[k]; r.parentElement.querySelector('output').textContent = S.p[k]; motor.set(k, S.p[k] / 100); }
+    if (c.tensao !== undefined) renderCamadas();
+    if (c.volume !== undefined) { $('#volume').value = c.volume; mestre.gain.setTargetAtTime(Math.pow(c.volume / 100, 1.6), A.currentTime, 0.1); }
+    if (c.musica === null) { motor.parar(1.5); renderTopo(); }
+    else if (c.musica !== undefined) {
+      const q = semAcento(c.musica);
+      if (q === 'compor' || q.startsWith('compor:')) { const h = q.split(':')[1]; const m = COMPOSITOR.compor(c.semente || 0, COMPOSITOR.HUMORES[h] ? h : null); S.recentes.unshift(m); S.recentes = S.recentes.slice(0, 8); tocarMusica(m, m.semente); }
+      else {
+        const m = achaMusica(c.musica);
+        if (!m) toast('O jogo pediu "' + c.musica + '", mas não achei essa música.', true);
+        else if (!(motor.musica && motor.musica.id === m.id)) tocarMusica(m, c.semente);
+      }
+    }
+    if (c.pad) { motor.pad(c.pad); flashPad(c.pad); }
+    $('#j-status').textContent = 'Último pedido do jogo: ' + JSON.stringify(c) + ' (agora há pouco)';
+    mandaEstado();
+  }
+  let estadoT = 0;
+  function mandaEstado() {
+    clearTimeout(estadoT);
+    estadoT = setTimeout(() => {
+      const m = motor.musica;
+      fetch('/api/estado', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tocando: !!m, musica: m ? m.nome : null, id: m ? m.id : null, tensao: S.p.tensao, energia: S.p.energia, brilho: S.p.brilho }) }).catch(() => {});
+    }, 200);
+  }
+  motor.on(ev => { if (ev.tipo === 'musica' || ev.tipo === 'parou') mandaEstado(); });
+  if (window.EventSource && /^https?:/.test(location.protocol)) {
+    const es = new EventSource('/api/eventos');
+    es.onmessage = e => { try { aplicaControle(JSON.parse(e.data)); } catch {} };
+  }
+  const CODIGOS = {
+    js: u => `// Coloque o orquestra-viva.js no jogo (botão abaixo) ou carregue direto da orquestra:
+// <script src="${u}/orquestra-viva.js"></script>
+
+OrquestraViva.musica('Exploração', { tensao: 20 });   // começou a fase
+
+// no seu loop: a vida do jogador vira tensão
+OrquestraViva.tensao(100 - jogador.vida);
+
+// o chefe apareceu!
+OrquestraViva.virada();
+OrquestraViva.musica('Combate', { tensao: 70, energia: 80 });
+
+// ganhou
+OrquestraViva.final();`,
+    godot: u => `# Godot 4 (GDScript): um HTTPRequest como filho do nó
+func orquestra(dados: Dictionary) -> void:
+	$HTTPRequest.request("${u}/api/controle", ["Content-Type: application/json"],
+		HTTPClient.METHOD_POST, JSON.stringify(dados))
+
+func _on_chefe_apareceu():
+	orquestra({"pad": "virada"})
+	orquestra({"musica": "Combate", "tensao": 70})`,
+    unity: u => `// Unity (C#)
+using UnityEngine.Networking;
+IEnumerator Orquestra(string json) {
+  var r = new UnityWebRequest("${u}/api/controle", "POST");
+  r.uploadHandler = new UploadHandlerRaw(System.Text.Encoding.UTF8.GetBytes(json));
+  r.SetRequestHeader("Content-Type", "application/json");
+  yield return r.SendWebRequest();
+}
+// StartCoroutine(Orquestra("{\"musica\":\"Combate\",\"tensao\":70}"));`,
+    curl: u => `# Do terminal, de um script, do Stream Deck/DeckFriend, de qualquer lugar:
+curl "${u}/api/controle?musica=Horror&tensao=40"
+curl "${u}/api/controle?tensao=90"
+curl "${u}/api/controle?pad=virada"
+curl -X POST ${u}/api/controle -d '{"musica":"compor:epico","semente":42}'
+curl ${u}/api/estado`
+  };
+  let codAtual = 'js';
+  function renderJogos() {
+    const u = location.origin;
+    $('#j-url').textContent = u; $('#j-codigo').textContent = CODIGOS[codAtual](u);
+    $$('[data-cod]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cod === codAtual)));
+    if (!ultimoJogo) $('#j-status').textContent = 'Nenhum jogo mandou nada ainda. Quando mandar, a bolinha do botão 🎮 acende.';
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.cod) { codAtual = b.dataset.cod; renderJogos(); }
+    else if (b.id === 'jogos') { renderJogos(); $('#m-jogos').hidden = false; }
+    else if (b.id === 'j-copiar') { navigator.clipboard.writeText($('#j-codigo').textContent).then(() => toast('Copiado!')).catch(() => toast('Não consegui copiar.', true)); }
+    else if (b.id === 'j-baixar') { fetch('orquestra-viva.js').then(r => r.blob()).then(bl => GRAVAR.baixar(bl, 'orquestra-viva.js')); }
+    else if (b.id === 'j-testar') {
+      if (!motor.musica) return toast('Toque uma música primeiro.', true);
+      fetch('/api/controle', { method: 'POST', body: JSON.stringify({ tensao: 90, pad: 'virada' }) }).catch(() => toast('O servidor não respondeu.', true));
+    }
+  });
 
   carregaPecasGuardadas();
   renderHumores(); renderTudo(); renderPiano(); listarSaidas();
