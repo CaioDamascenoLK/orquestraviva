@@ -17,5 +17,12 @@ for (const inst of MIDI.GM) assert(!inst || OV.INST[inst], 'GM aponta pra instru
 const ida = [{ inst: 'cello', n: 48, t: 0, dur: 1, vel: 90 }, { inst: 'flute', n: 72, t: 0.5, dur: 0.5, vel: 80 }, { inst: 'bateria', n: 36, t: 1, dur: 0.1, vel: 100 }];
 const volta = MIDI.ler(MIDI.escrever(ida, { bpm: 100 }).buffer);
 assert.strictEqual(volta.notas.length, 3); assert.deepStrictEqual(volta.insts.sort(), ['cello', 'flute']);
+// sysex no meio da trilha não pode desalinhar a leitura (bug da 0.2.0)
+{
+  const trk = [0x00, 0xF0, 0x05, 0x7E, 0x7F, 0x09, 0x01, 0xF7, 0x00, 0x90, 60, 100, 0x83, 0x00, 0x80, 60, 0];
+  const b = [...Buffer.from('MThd'), 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, ...Buffer.from('MTrk'), 0, 0, 0, trk.length + 4, ...trk, 0, 0xFF, 0x2F, 0];
+  const r = MIDI.ler(new Uint8Array(b).buffer);
+  assert.strictEqual(r.notas.length, 1); assert(Math.abs(r.notas[0].dur - 2) < 0.01, 'duração errada depois de sysex: ' + r.notas[0].dur);
+}
 console.log('tudo certo: ' + notas + ' notas compostas, ' + Object.keys(OV.INST).length + ' instrumentos');
 process.exit(0);
