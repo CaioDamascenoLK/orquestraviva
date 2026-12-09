@@ -12,7 +12,11 @@ for (let s = 1; s <= 300; s++) {
   }
 }
 for (const m of Object.values(C.BIBLIOTECA)) OV.compasso(m, 1, 0, { tensao: 1, mudas: new Set() });
-for (const i of Object.keys(OV.INST)) assert(fs.existsSync(path.join(__dirname, '..', 'app', 'sons', i, OV.INST[i][0] + '.mp3')), 'falta som de ' + i);
+const IND = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'app', 'sons', 'indice.json'), 'utf8'));
+for (const i of Object.keys(OV.INST)) {
+  const refs = IND._compostos[i] ? Object.values(IND._compostos[i]).filter(Array.isArray).flat().map(r => r.split(':')[0]) : [i];
+  for (const r of refs) { assert(IND[r], 'falta som de ' + i); for (const l of Object.values(IND[r])) for (const [, , arq] of l) assert(fs.existsSync(path.join(__dirname, '..', 'app', 'sons', arq)), 'falta arquivo ' + arq); }
+}
 for (const inst of MIDI.GM) assert(!inst || OV.INST[inst], 'GM aponta pra instrumento que não existe: ' + inst);
 const ida = [{ inst: 'cello', n: 48, t: 0, dur: 1, vel: 90 }, { inst: 'flute', n: 72, t: 0.5, dur: 0.5, vel: 80 }, { inst: 'bateria', n: 36, t: 1, dur: 0.1, vel: 100 }];
 const volta = MIDI.ler(MIDI.escrever(ida, { bpm: 100 }).buffer);

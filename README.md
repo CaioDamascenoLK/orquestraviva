@@ -2,7 +2,7 @@
 
 Uma orquestra inteira no seu PC, tocando música que nunca acaba e muda na hora: você mexe na **tensão** e os instrumentos vão entrando, do contrabaixo sozinho até coral, tímpanos e metais.
 
-Os sons são **instrumentos gravados de verdade** (71 deles, de violoncelo a koto, gaita de fole e sintetizadores), não bipes de computador.
+Os sons são **instrumentos gravados de verdade**: naipes de cordas com sustentado, spiccato, pizzicato e trêmulo, metais e madeiras com nota longa e staccato, piano de concerto, harpa, tímpanos, pratos e gongo, além de coral, instrumentos do mundo e sintetizadores. O motor escolhe a articulação pela duração da nota, troca a gravação conforme a força e varia um pouquinho cada nota, como músico de verdade.
 
 ## Baixar
 
@@ -32,10 +32,12 @@ Também roda no navegador: `node servidor.js` e abra http://localhost:47900.
 - `npm install` e `npm start` abrem o app; `node servidor.js` só a página.
 - `app/motor.js` é o motor (instrumentos, teoria, agendamento, loop); `app/compositor.js` as músicas prontas e o compositor; `app/midi.js` lê e escreve MIDI; `app/gravar.js` grava.
 - `node scripts/teste.js` é o teste rápido. O GitHub publica uma versão nova quando o número do `package.json` muda.
-- `scripts/preparar-sons.sh` gera `app/sons/` a partir do banco de sons (lista em `scripts/instrumentos.txt`).
+- `scripts/preparar-sons-hq.py` gera `app/sons/` e o `indice.json` a partir dos bancos de sons acima (tira o silêncio do começo, corta, normaliza e converte).
 
 ## Créditos
 
-- Instrumentos: banco **FluidR3_GM** de Frank Wen, convertido por [gleitz/midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts), licença [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- Orquestra (cordas, madeiras, metais, harpa, órgão, percussão): [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) da Versilian Studios, domínio público (CC0). Órgão gravado por Simon Dalzell (Ivy Audio).
+- Piano: [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3) de Alexander Holm, licença CC BY 3.0 (versão do [Tonejs/audio](https://github.com/Tonejs/audio)).
+- Coral, instrumentos do mundo e sintetizadores: banco **MusyngKite** de [gleitz/midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts), licença CC BY-SA 3.0.
 - Símbolos musicais da partitura: fonte [Bravura](https://github.com/steinbergmedia/bravura) da Steinberg, licença SIL OFL 1.1 (em `app/vendor/`).
 - MP3: [lamejs](https://github.com/zhuker/lamejs), baseado no [LAME](https://lame.sourceforge.io), licença LGPL (em `app/vendor/`).

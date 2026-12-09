@@ -1,3 +1,4 @@
-Instrumentos do banco FluidR3_GM (Frank Wen), convertidos por gleitz/midi-js-soundfonts.
-Licença Creative Commons Attribution 3.0: https://creativecommons.org/licenses/by/3.0/
-Uma nota gravada a cada 3 semitons, em mono 48 kbps (gerado por scripts/preparar-sons.sh).
+Instrumentos da Orquestra Viva (gerados por scripts/preparar-sons-hq.py):
+- VSCO 2 Community Edition, Versilian Studios (CC0 / domínio público): cordas, madeiras, metais, harpa, órgão, percussão.
+- Salamander Grand Piano, Alexander Holm (CC BY 3.0): piano.
+- MusyngKite, gleitz/midi-js-soundfonts (CC BY-SA 3.0): coral, instrumentos do mundo, sintetizadores.

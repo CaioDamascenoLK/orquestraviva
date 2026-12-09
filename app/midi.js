@@ -28,7 +28,10 @@ const MIDI = (() => {
   function tamborDe(n) {
     if (n === 35 || n === 36) return ['bateria:bumbo', 0];
     if (n === 37 || n === 38 || n === 39 || n === 40) return ['bateria:caixa', 0];
-    if (n === 42 || n === 44 || n === 46 || n === 49 || n === 51 || n === 52 || n === 53 || n === 55 || n === 57 || n === 59) return ['bateria:chimbal', 0];
+    if (n === 49 || n === 52 || n === 55 || n === 57) return ['prato', 49];
+    if (n === 80 || n === 81) return ['triangulo', 81];
+    if (n === 54) return ['pandeiro', 54];
+    if (n === 42 || n === 44 || n === 46 || n === 51 || n === 53 || n === 59) return ['bateria:chimbal', 0];
     if (n >= 41 && n <= 50) return ['melodic_tom', 40 + (n - 41) * 2];
     if (n === 47 || n === 48) return ['melodic_tom', 56];
     if (n >= 60 && n <= 66) return ['taiko_drum', 36 + (n - 60) * 3];
@@ -112,12 +115,13 @@ const MIDI = (() => {
     trilhas.push([0, 0xff, 0x03, ...vlq(tn.length), ...tn, 0, 0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255, 0, 0xff, 0x2f, 0]);
     let canal = 0;
     for (const [inst, xs] of porInst) {
-      const bat = inst === 'bateria';
+      const NOTA_BAT = { bumbo: 36, caixa: 38, prato: 49, gongo: 52, triangulo: 81, pandeiro: 54 };
+      const bat = inst === 'bateria' || inst in NOTA_BAT;
       const ch = bat ? 9 : canal; if (!bat) { canal++; if (canal === 9) canal++; if (canal > 15) canal = 0; }
       const ev = [];
-      for (const x of xs) { const n = Math.max(0, Math.min(127, x.n | 0)), v = Math.max(1, Math.min(127, x.vel | 0)); ev.push([tick(x.t), 0x90 | ch, n, v]); ev.push([tick(x.t + x.dur), 0x80 | ch, n, 0]); }
+      for (const x of xs) { const n = inst in NOTA_BAT ? NOTA_BAT[inst] : Math.max(0, Math.min(127, x.n | 0)), v = Math.max(1, Math.min(127, x.vel | 0)); ev.push([tick(x.t), 0x90 | ch, n, v]); ev.push([tick(x.t + x.dur), 0x80 | ch, n, 0]); }
       ev.sort((a, b) => a[0] - b[0] || (a[1] & 0xf0) - (b[1] & 0xf0));
-      const nm = new TextEncoder().encode(bat ? 'Bateria' : OV.nomeInst(inst));
+      const nm = new TextEncoder().encode(inst === 'bateria' ? 'Bateria' : OV.nomeInst(inst));
       const bytes = [0, 0xff, 0x03, ...vlq(nm.length), ...nm];
       if (!bat) bytes.push(0, 0xc0 | ch, OV.INST[inst] ? OV.INST[inst][8] : 0);
       let ult = 0;
@@ -142,7 +146,7 @@ const MIDI = (() => {
       const a = this.m.a; if (!this.peca) return;
       this.parar(true);
       if (!this.bus) this.bus = this.m.busMidi();
-      this.bus.saida.gain.cancelScheduledValues(a.currentTime); this.bus.saida.gain.setValueAtTime(5.5 * 0.8, a.currentTime);
+      this.bus.saida.gain.cancelScheduledValues(a.currentTime); this.bus.saida.gain.setValueAtTime(OV.GANHO_BASE * 0.8, a.currentTime);
       this.t0 = a.currentTime + 0.12 - de / this.vel;
       this.i = this.peca.notas.findIndex(x => x.t >= de); if (this.i < 0) this.i = this.peca.notas.length;
       this.timer = setInterval(() => this.tick(), 80); this.tick();

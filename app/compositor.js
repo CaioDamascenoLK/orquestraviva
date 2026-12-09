@@ -8,7 +8,7 @@ const COMPOSITOR = (() => {
 
   const BIBLIOTECA = {
     exploracao: {
-      ganho: 1.1, nome: 'Exploração', desc: 'viagem, estrada, descoberta', raiz: 50, modo: 'dorico', bpm: 84, comp: 4, prog: [0, 6, 3, 0], porAcorde: 2,
+      ganho: 1, nome: 'Exploração', desc: 'viagem, estrada, descoberta', raiz: 50, modo: 'dorico', bpm: 84, comp: 4, prog: [0, 6, 3, 0], porAcorde: 2,
       camadas: [
         { tipo: 'pad', inst: 'string_ensemble_1', oit: 0, de: 0, vol: 0.55 },
         { tipo: 'baixo', inst: 'contrabass', oit: -2, de: 0.05, vol: 0.6, ritmo: [0, 2.5] },
@@ -20,7 +20,7 @@ const COMPOSITOR = (() => {
       ]
     },
     misterio: {
-      ganho: 1.6, nome: 'Mistério', desc: 'investigação, pistas, segredos', raiz: 52, modo: 'harmonica', bpm: 66, comp: 4, prog: [0, 5, 3, 4], porAcorde: 2,
+      ganho: 1.1, nome: 'Mistério', desc: 'investigação, pistas, segredos', raiz: 52, modo: 'harmonica', bpm: 66, comp: 4, prog: [0, 5, 3, 4], porAcorde: 2,
       camadas: [
         { tipo: 'drone', inst: 'contrabass', oit: -2, de: 0, vol: 0.5 },
         { tipo: 'pad', inst: 'pad_2_warm', oit: 0, de: 0, vol: 0.45 },
@@ -58,7 +58,7 @@ const COMPOSITOR = (() => {
       ]
     },
     horror: {
-      ganho: 1.1, nome: 'Horror', desc: 'medo, o desconhecido, Ordem Paranormal', raiz: 47, modo: 'frigio', bpm: 52, comp: 4, prog: [0, 1, 0, 1], porAcorde: 2,
+      ganho: 1, nome: 'Horror', desc: 'medo, o desconhecido, Ordem Paranormal', raiz: 47, modo: 'frigio', bpm: 52, comp: 4, prog: [0, 1, 0, 1], porAcorde: 2,
       camadas: [
         { tipo: 'drone', inst: 'contrabass', oit: -2, de: 0, vol: 0.6, cluster: true },
         { tipo: 'melodia', inst: 'music_box', oit: 1, de: 0.08, ate: 0.6, vol: 0.4, dens: 0.55 },
@@ -96,7 +96,7 @@ const COMPOSITOR = (() => {
       ]
     },
     descanso: {
-      ganho: 1.5, nome: 'Descanso', desc: 'fogueira, acampamento, conversa', raiz: 53, modo: 'maior', bpm: 68, comp: 4, prog: [0, 4, 5, 3], porAcorde: 2,
+      ganho: 1, nome: 'Descanso', desc: 'fogueira, acampamento, conversa', raiz: 53, modo: 'maior', bpm: 68, comp: 4, prog: [0, 4, 5, 3], porAcorde: 2,
       camadas: [
         { tipo: 'arpejo', inst: 'orchestral_harp', oit: 0, de: 0, vol: 0.55, div: 2 },
         { tipo: 'pad', inst: 'string_ensemble_1', oit: 0, de: 0.1, vol: 0.4 },
@@ -167,7 +167,7 @@ const COMPOSITOR = (() => {
       titulos: ['Dança', 'Feira', 'Manhã', 'Festa', 'Piquenique', 'Domingo'], lugares: ['no Vilarejo', 'das Abelhas', 'de Primavera', 'no Jardim', 'da Praça', 'à Beira-Rio']
     },
     misterioso: {
-      nome: 'Misterioso', modos: ['harmonica', 'dorico', 'frigio'], bpm: [60, 88], comp: [4], ganho: 1.4,
+      nome: 'Misterioso', modos: ['harmonica', 'dorico', 'frigio'], bpm: [60, 88], comp: [4], ganho: 1.05,
       base: [['drone', ['contrabass', 'bassoon']], ['baixo', ['pizzicato_strings']]],
       harmonia: [['pad', ['pad_2_warm', 'string_ensemble_2', 'fx_4_atmosphere']]],
       movimento: [['arpejo', ['celesta', 'vibraphone', 'orchestral_harp']]],
@@ -177,7 +177,7 @@ const COMPOSITOR = (() => {
       titulos: ['Enigma', 'Segredo', 'Pista', 'Labirinto', 'Relíquia', 'Cartas'], lugares: ['da Biblioteca Proibida', 'do Relojoeiro', 'da Mansão Hale', 'sob o Assoalho', 'do Mapa Rasgado', 'da Torre Trancada']
     },
     melancolico: {
-      nome: 'Melancólico', modos: ['menor', 'dorico'], bpm: [56, 82], comp: [4, 3], ganho: 1.3,
+      nome: 'Melancólico', modos: ['menor', 'dorico'], bpm: [56, 82], comp: [4, 3], ganho: 1.05,
       base: [['baixo', ['cello', 'contrabass']]],
       harmonia: [['arpejo', ['acoustic_grand_piano', 'orchestral_harp']], ['pad', ['string_ensemble_2']]],
       movimento: [['pad', ['string_ensemble_2', 'voice_oohs']]],
@@ -187,7 +187,7 @@ const COMPOSITOR = (() => {
       titulos: ['Carta', 'Saudade', 'Despedida', 'Chuva', 'Retrato', 'Inverno'], lugares: ['a Quem Partiu', 'na Janela', 'de Setembro', 'da Estação Vazia', 'em Preto e Branco', 'que Não Voltou']
     },
     calmo: {
-      nome: 'Calmo', modos: ['maior', 'lidio', 'pentatonica'], bpm: [56, 78], comp: [4], ganho: 1.45,
+      nome: 'Calmo', modos: ['maior', 'lidio', 'pentatonica'], bpm: [56, 78], comp: [4], ganho: 1.05,
       base: [['drone', ['pad_1_new_age', 'cello']]],
       harmonia: [['pad', ['pad_7_halo', 'pad_1_new_age', 'string_ensemble_2', 'pad_2_warm']]],
       movimento: [['arpejo', ['orchestral_harp', 'kalimba', 'acoustic_grand_piano', 'vibraphone']]],
