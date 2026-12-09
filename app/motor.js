@@ -646,6 +646,6 @@ const OV = (() => {
     return { buf: out, dur, bpm };
   }
 
-  return { GANHO_BASE, INST, FAMILIAS, MODOS, NOMES_MODO, NOTAS, nomeInst, carregaInst, pronto, instsDe, Motor, compasso, grau, naEscala, renderizarLoop, rng, hash, BATERIAS, set base(v) { BASE = v; } };
+  return { impulso, GANHO_BASE, INST, FAMILIAS, MODOS, NOMES_MODO, NOTAS, nomeInst, carregaInst, pronto, instsDe, Motor, compasso, grau, naEscala, renderizarLoop, rng, hash, BATERIAS, set base(v) { BASE = v; } };
 })();
 if (typeof module !== 'undefined') module.exports = OV;

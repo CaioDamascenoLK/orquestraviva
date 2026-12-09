@@ -23,7 +23,7 @@
   const S = {
     atual: null, // { tipo: 'musica' | 'midi', m (receita) | peca, semente }
     humor: LS.get('ov.humor', ''), minhas: LS.get('ov.minhas', []), recentes: [], pecas: [],
-    modo: 'palco', partituras: LS.get('ov.partituras', []),
+    modo: 'palco', partituras: LS.get('ov.partituras', []), projetos: LS.get('ov.projetos', []),
     p: Object.assign({ tensao: 30, energia: 50, brilho: 60 }, LS.get('ov.p', {})),
     av: Object.assign({ inst: 'acoustic_grand_piano', vol: 80, pc: true, escala: false, oit: 4, forca: 100 }, LS.get('ov.av', {}))
   };
@@ -42,6 +42,7 @@
     $('#minhas').innerHTML = S.minhas.length ? S.minhas.map(m => itemHTML(m, 'minha')).join('') : '<p class="dica">Componha uma música e toque em ★ pra guardar aqui.</p>';
     $('#bloco-recentes').hidden = !S.recentes.length;
     $('#recentes').innerHTML = S.recentes.map(m => itemHTML(m, 'recente')).join('');
+    $('#projetos').innerHTML = S.projetos.length ? S.projetos.map(p => `<div class="item ${S.modo === 'estudio' && ESTUDIO.aberto && ESTUDIO.aberto.id === p.id ? 'on' : ''}"><button class="item-abre" data-proj="${esc(p.id)}"><b>${esc(p.nome)}</b><small>${p.canais.length} canais · ${p.padroes.length} padrões · ${p.bpm} bpm</small></button><button class="x" data-apaga-proj="${esc(p.id)}" title="Apagar">✕</button></div>`).join('') : '<p class="dica">Monte uma música no rack, no piano roll e na playlist, como no FL Studio.</p>';
     $('#partituras').innerHTML = S.partituras.length ? S.partituras.map(p => `<div class="item ${S.modo === 'partitura' && PARTITURA.aberta && PARTITURA.aberta.id === p.id ? 'on' : ''}"><button class="item-abre" data-ptr="${esc(p.id)}"><b>${esc(p.titulo)}</b><small>${p.pautas.length} pauta${p.pautas.length === 1 ? '' : 's'} · ${p.compassos} compassos · ${p.bpm} bpm</small></button><button class="x" data-apaga-ptr="${esc(p.id)}" title="Apagar">✕</button></div>`).join('') : '<p class="dica">Escreva nota por nota, ou abra um MIDI ou uma gravação como partitura.</p>';
     $('#pecas').innerHTML = S.pecas.length ? S.pecas.map((p, i) => `<div class="item ${S.atual && S.atual.tipo === 'midi' && S.atual.peca === p ? 'on' : ''}"><button class="item-abre" data-peca="${i}"><b>${esc(p.nome)}</b><small>${fmt(p.dur)} · ${p.insts.length} instrumento${p.insts.length === 1 ? '' : 's'}</small></button><button class="x" data-apaga-peca="${i}" title="Tirar da lista">✕</button></div>`).join('') : '<p class="dica">Abra um arquivo .mid e a orquestra toca.</p>';
   }
@@ -54,7 +55,7 @@
 
   /* ---------- tocar uma receita ---------- */
   async function tocarMusica(m, semente) {
-    tocador.parar(true); PARTITURA.parar();
+    tocador.parar(true); PARTITURA.parar(); ESTUDIO.parar();
     S.atual = { tipo: 'musica', m, semente: semente || m.semente || ((Math.random() * 4294967295) >>> 0) };
     renderTudo();
     acorda();
@@ -105,7 +106,7 @@
     $('#renomear').hidden = !mus || mus.pronta;
     const tocando = !!motor.musica;
     $('#tocar').hidden = !mus || tocando; $('#parar').hidden = !mus || !tocando;
-    $('#tocador').hidden = !pec; $('#controles').hidden = !!pec; $('#na-partitura').hidden = !pec;
+    $('#tocador').hidden = !pec; $('#controles').hidden = !!pec; $('#na-partitura').hidden = !pec; $('#no-estudio').hidden = !(pec || mus);
     $$('.pad').forEach(b => b.disabled = !tocando);
   }
   function renderCamadas() {
@@ -235,7 +236,7 @@
     $('#mp-dur').textContent = fmt(peca.dur); $('#mp-barra').value = 0; $('#mp-pos').textContent = '0:00';
     $('#carregando').hidden = false; await tocador.carregar(peca); $('#carregando').hidden = true;
     if (S.atual.peca !== peca) return;
-    acorda(); PARTITURA.parar(); tocador.tocar(0); renderMidiBotao();
+    acorda(); PARTITURA.parar(); ESTUDIO.parar(); tocador.tocar(0); renderMidiBotao();
   }
   function renderMidiBotao() { $('#mp-tocar').textContent = tocador.tocando ? '❚❚' : '▶'; }
   let arrastando = false;
@@ -347,10 +348,12 @@
     const soa = S.av.escala ? OV.naEscala(musicaAtual(), n) : n;
     SEG.set(k, soa); PEDAL.presas.delete(k); acorda();
     if (TEMA.on) TEMA.notas.push({ k, n: soa, t: A.currentTime, dur: null });
-    motor.notaOn(k, S.av.inst, soa, vel, S.av.vol / 100); pinta(n, true);
+    const instVivo = S.modo === 'estudio' && ESTUDIO.instCanal ? ESTUDIO.instCanal : S.av.inst;
+    motor.notaOn(k, instVivo, soa, vel, S.av.vol / 100); pinta(n, true);
     if (S.modo === 'partitura') PARTITURA.entrada(soa);
+    if (S.modo === 'estudio') ESTUDIO.entrada(soa, vel, false);
   }
-  function offAgora(k) { if (!SEG.has(k)) return; SEG.delete(k); motor.notaOff(k); if (TEMA.on) { const x = [...TEMA.notas].reverse().find(y => y.k === k && y.dur == null); if (x) x.dur = A.currentTime - x.t; } }
+  function offAgora(k) { if (!SEG.has(k)) return; if (S.modo === 'estudio') ESTUDIO.entrada(SEG.get(k), 0, true); SEG.delete(k); motor.notaOff(k); if (TEMA.on) { const x = [...TEMA.notas].reverse().find(y => y.k === k && y.dur == null); if (x) x.dur = A.currentTime - x.t; } }
   function off(orig, n) { const k = orig + ':' + n; pinta(n, false); if (PEDAL.on) { PEDAL.presas.add(k); return; } offAgora(k); }
   function pedal(v) { PEDAL.on = v; if (!v) { for (const k of PEDAL.presas) offAgora(k); PEDAL.presas.clear(); } }
   function soltaTudo() { PEDAL.on = false; PEDAL.presas.clear(); for (const k of [...SEG.keys()]) offAgora(k); $$('#piano .on').forEach(e => e.classList.remove('on')); }
@@ -371,6 +374,7 @@
     if (e.key === 'Escape') { $$('.modal').forEach(m => m.hidden = true); return; }
     if (e.code === 'F9') { e.preventDefault(); alternaGravar(); return; }
     if (S.modo === 'partitura' && !emCampo(e.target) && !$('.modal:not([hidden])') && PARTITURA.tecla(e)) { e.preventDefault(); return; }
+    if (S.modo === 'estudio' && !emCampo(e.target) && !$('.modal:not([hidden])') && ESTUDIO.tecla(e)) { e.preventDefault(); return; }
     if (emCampo(e.target) || e.ctrlKey || e.metaKey || e.altKey || $('.modal:not([hidden])')) return;
     const padTecla = { KeyV: 'virada', KeyB: 'silencio', KeyN: 'final' }[e.code];
     if (padTecla && !e.repeat && S.modo === 'palco') { e.preventDefault(); motor.pad(padTecla); flashPad(padTecla); return; }
@@ -426,6 +430,9 @@
     if (d.mudamidi) { const pc = S.atual.peca; pc.mudos = pc.mudos || new Set(); if (pc.mudos.has(d.mudamidi)) pc.mudos.delete(d.mudamidi); else pc.mudos.add(d.mudamidi); guardaAjustes(pc); renderCamadas(); return; }
     if (d.muda) { const ci = +d.muda; motor.mudo(ci, !motor.p.mudas.has(ci)); renderCamadas(); return; }
     if (d.pad) { motor.pad(d.pad); flashPad(d.pad); return; }
+    if (d.baixar === 'est') { if (ultima && ultima.notas.length) { abrirEstudio(ESTUDIO.deNotas(ultima.notas, { bpm: ultima.bpm, nome: ultima.nome })); b.closest('.modal').hidden = true; } else toast('Não teve nenhuma nota nessa gravação.', true); return; }
+    if (d.proj) { const p = S.projetos.find(x => x.id === d.proj); if (p) abrirEstudio(JSON.parse(JSON.stringify(p))); return; }
+    if (d.apagaProj) { if (!confirm('Apagar este projeto?')) return; S.projetos = S.projetos.filter(x => x.id !== d.apagaProj); LS.set('ov.projetos', S.projetos); renderListas(); return; }
     if (d.baixar === 'ptr') { if (ultima && ultima.notas.length) { abrirPartitura(PARTITURA.deNotas(ultima.notas, { bpm: ultima.bpm, titulo: ultima.nome })); b.closest('.modal').hidden = true; } else toast('Não teve nenhuma nota nessa gravação.', true); return; }
     if (d.baixar) { baixarGravacao(d.baixar, b); return; }
     if (d.modo) { trocaModo(d.modo); return; }
@@ -449,6 +456,13 @@
       case 'exportar': return abrirExportar();
       case 'e-ir': return exportar();
       case 'tema': return alternaTema();
+      case 'novo-proj': return abrirEstudio(ESTUDIO.novo());
+      case 'no-estudio': {
+        const at = S.atual;
+        if (at.tipo === 'musica') return abrirEstudio(ESTUDIO.deMusica(at.m, at.semente, { tensao: S.p.tensao / 100, energia: S.p.energia / 100, brilho: S.p.brilho / 100 }));
+        const pc = at.peca, mud = pc.mudos || new Set();
+        return abrirEstudio(ESTUDIO.deNotas(pc.notas.filter(x => !mud.has(x.inst.startsWith('bateria:') ? 'bateria' : x.inst)).map(x => ({ ...x, inst: x.inst.startsWith('bateria:') ? (x.inst === 'bateria:caixa' ? 'caixa' : 'bumbo') : ((pc.troca && pc.troca[x.inst]) || x.inst), dur: x.dur, vel: x.vel })), { bpm: pc.bpm, nome: pc.nome }));
+      }
       case 'nova-ptr': return abrirPartitura(PARTITURA.nova());
       case 'na-partitura': { const pc = S.atual.peca, mud = pc.mudos || new Set(); return abrirPartitura(PARTITURA.deNotas(pc.notas.filter(x => !x.inst.startsWith('bateria:') && !mud.has(x.inst)).map(x => ({ ...x, inst: (pc.troca && pc.troca[x.inst]) || x.inst })), { bpm: pc.bpm, titulo: pc.nome })); }
       case 'abrir-midi': $('#arq-midi').value = ''; $('#arq-midi').click(); return;
@@ -486,13 +500,23 @@
     motor, A, toast,
     // a partitura vai tocar: para a música e o MIDI que estiverem tocando
     virarMusica: (notas, bpm, titulo) => temaParaMusica(notas, bpm, titulo),
-    antesDeTocar: () => { if (motor.musica) motor.parar(0.4); if (tocador.tocando) { tocador.pausa = tocador.posicao; tocador.parar(); } renderTopo(); }, baixar: (blob, nome) => GRAVAR.baixar(blob, GRAVAR.nomeArquivo(nome.replace(/\.[a-z]+$/, '')) + nome.match(/\.[a-z]+$/)[0]),
+    paraEstudio: (notas, bpm, nome, comp) => abrirEstudio(ESTUDIO.deNotas(notas, { bpm, nome, comp })),
+    antesDeTocar: () => { if (motor.musica) motor.parar(0.4); if (tocador.tocando) { tocador.pausa = tocador.posicao; tocador.parar(); } ESTUDIO.parar(); renderTopo(); }, baixar: (blob, nome) => GRAVAR.baixar(blob, GRAVAR.nomeArquivo(nome.replace(/\.[a-z]+$/, '')) + nome.match(/\.[a-z]+$/)[0]),
     salvar: p => { const i = S.partituras.findIndex(x => x.id === p.id), c = JSON.parse(JSON.stringify(p)); if (i >= 0) S.partituras[i] = c; else S.partituras.unshift(c); if (!LS.set('ov.partituras', S.partituras)) toast('Sem espaço pra guardar mais partituras.', true); renderListas(); }
   });
+  ESTUDIO.montar($('#estudio'), {
+    motor, A, toast, baixar: (blob, nome) => GRAVAR.baixar(blob, GRAVAR.nomeArquivo(nome.replace(/\.[a-z]+$/, '')) + nome.match(/\.[a-z]+$/)[0]),
+    salvar: p => { const i = S.projetos.findIndex(x => x.id === p.id), c = JSON.parse(JSON.stringify(p)); if (i >= 0) S.projetos[i] = c; else S.projetos.unshift(c); if (!LS.set('ov.projetos', S.projetos)) toast('Sem espaço pra guardar mais projetos. Apague algum antigo.', true); renderListas(); },
+    antesDeTocar: () => { if (motor.musica) motor.parar(0.4); if (tocador.tocando) { tocador.pausa = tocador.posicao; tocador.parar(); } PARTITURA.parar(); renderTopo(); },
+    paraPartitura: (notas, bpm, nome) => abrirPartitura(PARTITURA.deNotas(notas, { bpm, titulo: nome }))
+  });
+  function abrirEstudio(p) { ESTUDIO.abrir(p); trocaModo('estudio'); if (!S.projetos.some(x => x.id === p.id)) { S.projetos.unshift(JSON.parse(JSON.stringify(p))); LS.set('ov.projetos', S.projetos); renderListas(); } }
   function trocaModo(m) {
     S.modo = m;
     $$('[data-modo]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.modo === m)));
-    $('.palco').hidden = m !== 'palco'; $('#partitura').hidden = m !== 'partitura';
+    $('.palco').hidden = m !== 'palco'; $('#partitura').hidden = m !== 'partitura'; $('#estudio').hidden = m !== 'estudio';
+    $('#av-inst').disabled = m === 'estudio'; $('#av-inst').title = m === 'estudio' ? 'No estúdio o teclado toca o canal escolhido no rack' : '';
+    if (m === 'estudio') { if (!ESTUDIO.aberto) ESTUDIO.abrir(S.projetos[0] ? JSON.parse(JSON.stringify(S.projetos[0])) : ESTUDIO.novo()); else ESTUDIO.desenhaTudo(); }
     if (m === 'partitura') { if (!PARTITURA.aberta) PARTITURA.abrir(S.partituras[0] ? JSON.parse(JSON.stringify(S.partituras[0])) : PARTITURA.nova()); else PARTITURA.desenha(); }
     else PARTITURA.parar();
     renderListas();

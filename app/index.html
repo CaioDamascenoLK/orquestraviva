@@ -10,7 +10,7 @@
 <body>
 <header class="topo">
   <div class="marca"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 25V9l16-4v16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="25" r="3.5" fill="currentColor"/><circle cx="22.5" cy="21" r="3.5" fill="currentColor"/></svg><b>Orquestra</b><span>Viva</span></div>
-  <nav class="modos" role="tablist"><button data-modo="palco" aria-pressed="true">Palco</button><button data-modo="partitura" aria-pressed="false">Partitura</button></nav>
+  <nav class="modos" role="tablist"><button data-modo="palco" aria-pressed="true">Palco</button><button data-modo="partitura" aria-pressed="false">Partitura</button><button data-modo="estudio" aria-pressed="false">Estúdio</button></nav>
   <div class="topo-acoes">
     <button class="btn grav" id="gravar" title="Gravar o que está tocando (F9)"><i></i><span>Gravar</span></button>
     <button class="btn" id="exportar" title="Gerar um arquivo que repete sem corte, pra jogos">Exportar pra jogo</button>
@@ -29,6 +29,7 @@
       <button class="btn grande tema-btn" id="tema"><span>🎵</span> <span id="tema-txt">Compor a partir do meu tema</span></button>
       <p class="dica" id="tema-dica">Sorteia escala, andamento, acordes e instrumentos que combinam. Ou toque uma melodia curta (teclado MIDI, do PC ou o piano lá embaixo) e a orquestra desenvolve ela. Gostou? Salve com ★.</p>
     </section>
+    <section class="bloco"><div class="bloco-cab"><h2>Projetos do estúdio</h2><button class="btn mini" id="novo-proj">+ Novo</button></div><div class="lista" id="projetos"></div></section>
     <section class="bloco"><div class="bloco-cab"><h2>Partituras</h2><button class="btn mini" id="nova-ptr">+ Nova</button></div><div class="lista" id="partituras"></div></section>
     <section class="bloco"><div class="bloco-cab"><h2>Peças MIDI</h2><button class="btn mini" id="abrir-midi">Abrir .mid</button></div><div class="lista" id="pecas"></div><input type="file" id="arq-midi" accept=".mid,.midi,audio/midi" multiple hidden></section>
     <section class="bloco"><h2>Minhas músicas</h2><div class="lista" id="minhas"></div></section>
@@ -42,6 +43,7 @@
       <div class="acoes">
         <button class="btn icone" id="salvar" title="Salvar nas Minhas músicas" hidden>★</button>
         <button class="btn icone" id="renomear" title="Renomear" hidden>✎</button>
+        <button class="btn" id="no-estudio" hidden title="Abrir no estúdio pra editar nota por nota">🎛 Estúdio</button>
         <button class="btn" id="na-partitura" hidden title="Abrir como partitura pra ver e editar">🎼 Partitura</button>
         <button class="btn" id="tocar" hidden>▶ Tocar</button>
         <button class="btn" id="parar" hidden>■ Parar</button>
@@ -75,6 +77,7 @@
     <div class="camadas" id="camadas"></div>
   </section>
   <section class="partitura" id="partitura" hidden></section>
+  <section class="estudio" id="estudio" hidden></section>
 </main>
 
 <footer class="aovivo">
@@ -93,7 +96,7 @@
   <div class="caixa">
     <h2>Gravação pronta</h2>
     <p id="g-info"></p>
-    <div class="linha"><button class="btn pri" data-baixar="wav">Baixar WAV</button><button class="btn" data-baixar="mp3">Baixar MP3</button><button class="btn" data-baixar="mid">Baixar MIDI (.mid)</button><button class="btn" data-baixar="ptr">🎼 Abrir como partitura</button></div>
+    <div class="linha"><button class="btn pri" data-baixar="wav">Baixar WAV</button><button class="btn" data-baixar="mp3">Baixar MP3</button><button class="btn" data-baixar="mid">Baixar MIDI (.mid)</button><button class="btn" data-baixar="ptr">🎼 Abrir como partitura</button><button class="btn" data-baixar="est">🎛 Abrir no estúdio</button></div>
     <p class="dica">O MIDI abre no FL Studio, Reaper, MuseScore e afins, com uma trilha por instrumento.</p>
     <div class="linha fim"><button class="btn" data-fechar>Fechar</button></div>
   </div>
@@ -136,6 +139,7 @@
 <script src="midi.js"></script>
 <script src="gravar.js"></script>
 <script src="partitura.js"></script>
+<script src="estudio.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
