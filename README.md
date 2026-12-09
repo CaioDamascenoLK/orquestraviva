@@ -22,6 +22,7 @@ Também roda no navegador: `node servidor.js` e abra http://localhost:47900.
   - **Camadas:** clique pra calar ou soltar cada uma e troque o instrumento no menu.
 - **Tocar por cima** com teclado MIDI, teclado do PC (**A S D F G H J K** e **W E T Y U**, **Z/X** oitava, **espaço** segura) ou o piano na tela. "Corrigir pra escala" deixa qualquer nota afinada com a música.
 - **Tocar arquivos MIDI (.mid):** abra ou arraste um .mid e a orquestra toca, trocando cada instrumento pelo mais parecido que a gente tem.
+- **Partitura:** escreva nota por nota numa pauta, como no MuseScore. Clique pra pôr ou tirar notas, ou ligue **Escrever** e toque no teclado MIDI, no do PC ou no piano da tela, que as notas entram no cursor. Tem figuras de semibreve a semicolcheia, ponto, sustenido e bemol, pausas e várias pautas, cada uma com seu instrumento. A partitura toca com a orquestra e exporta em **MusicXML** (abre no MuseScore, Finale e Sibelius) e **MIDI**. Peças MIDI e gravações também abrem como partitura.
 - **Gravar (F9):** salva o que tocou em **WAV**, **MP3** e **MIDI** (uma trilha por instrumento, abre no FL Studio, Reaper e MuseScore).
 - **Exportar pra jogo:** gera um arquivo que **repete sem emenda** (o fim encaixa no começo), pronto pra deixar em loop.
 - **Saída de áudio:** escolha pra onde vai o som (ex.: um cabo virtual pra mandar pro Discord ou pro OBS).
@@ -36,4 +37,5 @@ Também roda no navegador: `node servidor.js` e abra http://localhost:47900.
 ## Créditos
 
 - Instrumentos: banco **FluidR3_GM** de Frank Wen, convertido por [gleitz/midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts), licença [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- Símbolos musicais da partitura: fonte [Bravura](https://github.com/steinbergmedia/bravura) da Steinberg, licença SIL OFL 1.1 (em `app/vendor/`).
 - MP3: [lamejs](https://github.com/zhuker/lamejs), baseado no [LAME](https://lame.sourceforge.io), licença LGPL (em `app/vendor/`).
