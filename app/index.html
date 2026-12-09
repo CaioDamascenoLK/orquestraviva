@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orquestra Viva</title>
+<link rel="icon" href="icone.svg">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="topo">
+  <div class="marca"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 25V9l16-4v16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="25" r="3.5" fill="currentColor"/><circle cx="22.5" cy="21" r="3.5" fill="currentColor"/></svg><b>Orquestra</b><span>Viva</span></div>
+  <div class="topo-acoes">
+    <button class="btn grav" id="gravar" title="Gravar o que está tocando (F9)"><i></i><span>Gravar</span></button>
+    <button class="btn" id="exportar" title="Gerar um arquivo que repete sem corte, pra jogos">Exportar pra jogo</button>
+    <label class="campo-mini" title="Pra onde o som vai"><span>Saída</span><select id="saida"><option value="">Padrão do sistema</option></select></label>
+    <label class="campo-mini vol"><span>Volume</span><input type="range" id="volume" min="0" max="100" value="85"></label>
+  </div>
+</header>
+
+<main class="corpo">
+  <aside class="lateral">
+    <section class="bloco compor">
+      <h2>Compor uma música nova</h2>
+      <div class="humores" id="humores"></div>
+      <button class="btn pri grande" id="compor"><span class="dado">🎲</span> Compor</button>
+      <p class="dica">Sorteia escala, andamento, acordes e instrumentos que combinam. Gostou? Salve com ★.</p>
+    </section>
+    <section class="bloco"><div class="bloco-cab"><h2>Peças MIDI</h2><button class="btn mini" id="abrir-midi">Abrir .mid</button></div><div class="lista" id="pecas"></div><input type="file" id="arq-midi" accept=".mid,.midi,audio/midi" multiple hidden></section>
+    <section class="bloco"><h2>Minhas músicas</h2><div class="lista" id="minhas"></div></section>
+    <section class="bloco"><h2>Prontas</h2><div class="lista" id="prontas"></div></section>
+    <section class="bloco" id="bloco-recentes" hidden><h2>Compostas agora</h2><div class="lista" id="recentes"></div></section>
+  </aside>
+
+  <section class="palco">
+    <div class="palco-topo">
+      <div class="titulo"><h1 id="nome">Escolha uma música</h1><p id="resumo">Ou toque em Compor pra ganhar uma nova.</p></div>
+      <div class="acoes">
+        <button class="btn icone" id="salvar" title="Salvar nas Minhas músicas" hidden>★</button>
+        <button class="btn icone" id="renomear" title="Renomear" hidden>✎</button>
+        <button class="btn" id="tocar" hidden>▶ Tocar</button>
+        <button class="btn" id="parar" hidden>■ Parar</button>
+      </div>
+    </div>
+
+    <div class="visual"><canvas id="tela"></canvas><div class="acorde" id="acorde"></div><div class="carregando" id="carregando" hidden>Afinando os instrumentos…</div></div>
+
+    <div class="tocador" id="tocador" hidden>
+      <button class="btn pri" id="mp-tocar">▶</button>
+      <span class="tempo" id="mp-pos">0:00</span>
+      <input type="range" id="mp-barra" min="0" max="1000" value="0" aria-label="Posição">
+      <span class="tempo" id="mp-dur">0:00</span>
+      <label class="campo-mini"><span>Velocidade</span><select id="mp-vel"><option value="0.5">0,5×</option><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option></select></label>
+    </div>
+
+    <div class="controles" id="controles">
+      <div class="sliders">
+        <label class="sl"><span>Tensão</span><input type="range" id="p-tensao" min="0" max="100" value="30"><output>30</output><small>quantos instrumentos entram</small></label>
+        <label class="sl"><span>Energia</span><input type="range" id="p-energia" min="0" max="100" value="50"><output>50</output><small>andamento e agitação</small></label>
+        <label class="sl"><span>Brilho</span><input type="range" id="p-brilho" min="0" max="100" value="60"><output>60</output><small>escuro ou brilhante</small></label>
+      </div>
+      <div class="pads">
+        <button class="pad" data-pad="virada" title="Prato, golpe e 4 compassos mais intensos (V)"><b>Virada</b><kbd>V</kbd></button>
+        <button class="pad" data-pad="silencio" title="Um compasso de silêncio e volta com tudo (B)"><b>Silêncio</b><kbd>B</kbd></button>
+        <button class="pad" data-pad="final" title="Termina a música com um acorde final (N)"><b>Final</b><kbd>N</kbd></button>
+      </div>
+    </div>
+
+    <div class="camadas-cab"><h2>Camadas</h2><span class="dica">Clique pra calar ou soltar. Troque o instrumento no menu.</span></div>
+    <div class="camadas" id="camadas"></div>
+  </section>
+</main>
+
+<footer class="aovivo">
+  <div class="av-cfg">
+    <label class="campo-mini"><span>Tocar ao vivo com</span><select id="av-inst"></select></label>
+    <label class="campo-mini vol"><span>Volume</span><input type="range" id="av-vol" min="0" max="100" value="80"></label>
+    <label class="chk"><input type="checkbox" id="av-pc"><span>Teclado do PC</span></label>
+    <label class="chk"><input type="checkbox" id="av-escala"><span>Corrigir pra escala</span></label>
+    <span class="dica" id="av-midi"></span>
+  </div>
+  <div class="piano" id="piano"></div>
+  <p class="dica" id="av-dica"></p>
+</footer>
+
+<div class="modal" id="m-gravacao" hidden>
+  <div class="caixa">
+    <h2>Gravação pronta</h2>
+    <p id="g-info"></p>
+    <div class="linha"><button class="btn pri" data-baixar="wav">Baixar WAV</button><button class="btn" data-baixar="mp3">Baixar MP3</button><button class="btn" data-baixar="mid">Baixar MIDI (.mid)</button></div>
+    <p class="dica">O MIDI abre no FL Studio, Reaper, MuseScore e afins, com uma trilha por instrumento.</p>
+    <div class="linha fim"><button class="btn" data-fechar>Fechar</button></div>
+  </div>
+</div>
+
+<div class="modal" id="m-exportar" hidden>
+  <div class="caixa">
+    <h2>Exportar pra jogo</h2>
+    <p class="dica">Gera um arquivo que repete sem emenda: o fim encaixa no começo, então dá pra deixar em loop no jogo.</p>
+    <p><b id="e-musica"></b></p>
+    <label class="sl"><span>Duração</span><input type="range" id="e-voltas" min="1" max="8" value="2"><output id="e-dur"></output></label>
+    <label class="sl"><span>Tensão</span><input type="range" id="e-tensao" min="0" max="100" value="50"><output>50</output></label>
+    <label class="sl"><span>Energia</span><input type="range" id="e-energia" min="0" max="100" value="50"><output>50</output></label>
+    <label class="sl"><span>Brilho</span><input type="range" id="e-brilho" min="0" max="100" value="60"><output>60</output></label>
+    <div class="linha"><label class="chk"><input type="radio" name="e-fmt" value="wav" checked><span>WAV (loop perfeito)</span></label><label class="chk"><input type="radio" name="e-fmt" value="mp3"><span>MP3 (menor, pode ter um respiro no loop)</span></label></div>
+    <div class="barra" id="e-barra" hidden><i></i></div>
+    <div class="linha fim"><button class="btn" data-fechar>Cancelar</button><button class="btn pri" id="e-ir">Gerar arquivo</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="motor.js"></script>
+<script src="compositor.js"></script>
+<script src="midi.js"></script>
+<script src="gravar.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

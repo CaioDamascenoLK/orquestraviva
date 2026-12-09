@@ -1,0 +1,48 @@
+# Testa e, quando a versão do package.json ainda não tem release, publica o instalador do Windows.
+# O app procura essas versões e se atualiza sozinho.
+name: Lançar versão
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      nova: ${{ steps.v.outputs.nova }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Testar o compositor e o MIDI
+        run: node scripts/teste.js
+      - name: Conferir a sintaxe
+        run: for f in app/*.js electron/*.js servidor.js; do node --check "$f"; done
+      - id: v
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then echo "v$V já existe."; else echo "nova=1" >> "$GITHUB_OUTPUT"; fi
+
+  windows:
+    runs-on: windows-latest
+    needs: versao
+    if: needs.versao.outputs.nova == '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npx electron-builder --win nsis --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

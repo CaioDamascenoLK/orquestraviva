@@ -1,0 +1,59 @@
+{
+  "name": "orquestra-viva",
+  "productName": "Orquestra Viva",
+  "version": "0.1.0",
+  "description": "Orquestra procedural com instrumentos gravados: compõe, toca ao vivo, grava, toca MIDI e exporta loops pra jogos.",
+  "author": "Caio Damasceno de Carvalho",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "node servidor.js",
+    "dist": "electron-builder --win nsis",
+    "teste": "node scripts/teste.js"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.caio.orquestraviva",
+    "productName": "Orquestra Viva",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "servidor.js",
+      "electron/**/*",
+      "app/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png",
+      "artifactName": "OrquestraViva-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "CaioDamascenoLK",
+        "repo": "orquestraviva",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CaioDamascenoLK/orquestraviva.git"
+  },
+  "license": "MIT"
+}
