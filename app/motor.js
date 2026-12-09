@@ -142,14 +142,15 @@ const OV = (() => {
     const comp = (ind._compostos || {})[inst];
     if (!comp) {
       const e = ind[inst]; if (!e) return null;
-      const out = {}; for (const [art, l] of Object.entries(e)) out[art] = l.map(([raiz, cam, arq]) => ({ raiz, cam, arq }));
+      const out = {}, g = e._g || {};
+      for (const [art, l] of Object.entries(e)) if (!art.startsWith('_')) out[art] = l.map(([raiz, cam, arq, gx]) => ({ raiz, cam, arq, g: gx || g[art] || 1 }));
       return out;
     }
     const out = {};
     for (const [art, refs] of Object.entries(comp)) {
       if (!Array.isArray(refs)) continue;
       const l = [];
-      for (const ref of refs) { const [i, a2] = ref.split(':'), e = ind[i]; const fonte = e && (e[a2 || art] || e.sus); if (fonte) for (const [raiz, cam, arq] of fonte) l.push({ raiz, cam: comp.fraco ? 0 : cam, arq }); }
+      for (const ref of refs) { const [i, a2] = ref.split(':'), e = ind[i], aa = e && e[a2 || art] ? a2 || art : 'sus'; const fonte = e && e[aa]; if (fonte) for (const [raiz, cam, arq, gx] of fonte) l.push({ raiz, cam: comp.fraco ? 0 : cam, arq, g: gx || (e._g || {})[aa] || 1 }); }
       out[art] = l;
     }
     if (comp.fraco) for (const art in out) out[art] = out[art].filter(x => x.cam === 0);
@@ -182,8 +183,8 @@ const OV = (() => {
     const l = (ls[art] && ls[art].length ? ls[art] : ls.sus) || Object.values(ls)[0]; if (!l || !l.length) return null;
     let melhor = Infinity; for (const x of l) { const d = Math.abs(x.raiz - n) + (x.raiz > n ? 0.1 : 0); if (d < melhor) melhor = d; }
     const cand = l.filter(x => Math.abs(x.raiz - n) + (x.raiz > n ? 0.1 : 0) === melhor);
-    const quer = vel >= 88 ? 1 : 0, x = cand.find(c => c.cam === quer) || cand[cand.length - 1];
-    return { buf: BUF.get(x.arq), raiz: x.raiz, forte: x.cam === 1, camadas: cand.length > 1 };
+    const quer = vel >= 62 ? 1 : 0, x = cand.find(c => c.cam === quer) || cand[cand.length - 1];
+    return { buf: BUF.get(x.arq), raiz: x.raiz, forte: x.cam === 1, camadas: cand.length > 1, g: x.g || 1 };
   }
   const instsDe = m => [...new Set((m.camadas || []).map(c => c.inst).filter(i => INST[i]).concat(['timpani', 'reverse_cymbal', 'prato', 'bumbo', 'caixa', (m.camadas || []).some(c => c.tipo === 'bateria') ? 'bumbo' : 'gongo']))];
 
@@ -251,7 +252,8 @@ const OV = (() => {
       else this.out.connect(dest);
       // com camadas de força, a gravação já tem a cor certa: o volume varia menos
       const curva = am.camadas ? (am.forte ? 0.55 : 0.75) : 1.25;
-      const pico = Math.max(0.0001, cfg[5] * Math.pow(vel / 127, curva) * 0.5);
+      // ganho medido pelo nivelar-sons.py (todo instrumento no mesmo volume percebido)
+      const pico = Math.max(0.0001, am.g * 0.9 * Math.pow(vel / 127, curva) * 0.5);
       const ata = art === 'sus' ? Math.min(cfg[6], 0.08) : 0.004, g = this.out.gain;
       g.setValueAtTime(0.0001, t);
       if (this.sust && fim != null && fim - t > 2.2) {
@@ -475,7 +477,7 @@ const OV = (() => {
       if (k === 'tensao') this.niveis();
       if (k === 'brilho') this.brilho(v);
     }
-    brilho(v) { const f = 700 * Math.pow(2, v * 5); this.filtro.frequency.setTargetAtTime(Math.min(20000, f), this.a.currentTime, 0.3); }
+    brilho(v) { const f = v >= 0.5 ? 20000 : 900 * Math.pow(2, v * 2 * 4.4); this.filtro.frequency.setTargetAtTime(Math.min(20000, f), this.a.currentTime, 0.3); }
     mudo(ci, on) { if (on) this.p.mudas.add(ci); else this.p.mudas.delete(ci); this.niveis(); }
     niveis(quando) {
       if (!this.musica) return;

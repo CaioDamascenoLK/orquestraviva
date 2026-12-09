@@ -1,4 +1,0 @@
-Instrumentos da Orquestra Viva (gerados por scripts/preparar-sons-hq.py):
-- VSCO 2 Community Edition, Versilian Studios (CC0 / domínio público): cordas, madeiras, metais, harpa, órgão, percussão.
-- Salamander Grand Piano, Alexander Holm (CC BY 3.0): piano.
-- MusyngKite, gleitz/midi-js-soundfonts (CC BY-SA 3.0): coral, instrumentos do mundo, sintetizadores.

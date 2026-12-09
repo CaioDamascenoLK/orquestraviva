@@ -11,8 +11,8 @@ Fontes:
 Uso: scripts/preparar-sons-hq.py /tmp/vsco /tmp/tjs /caminho/midi-js-soundfonts
 
 O que ele faz com cada amostra: tira o silêncio do começo (senão a nota entra atrasada),
-corta num tamanho bom (nota longa 7 s, curta 2 s), faz um fade no fim, normaliza cada articulação
-pro mesmo volume (mantendo a diferença entre tocar fraco e forte) e grava em MP3.
+corta num tamanho bom (nota longa 7 s, curta 2 s), faz um fade no fim, normaliza o pico de cada gravação
+e grava em MP3. Depois rode o nivelar-sons.py, que acerta o volume percebido de cada uma.
 """
 import json, os, re, subprocess, sys, shutil
 import numpy as np
@@ -51,11 +51,12 @@ def grupo(inst, art, itens, maxs, mono=False, kbps=112):
         try: dados.append((raiz, cam, prepara(le(p), maxs)))
         except Exception as e: print('  pulei', p, e)
     if not dados: return
-    pico = max(np.abs(x).max() for _, _, x in dados) or 1
     lista = []
     for raiz, cam, x in sorted(dados, key=lambda d: (d[0], d[1])):
+        # cada gravação no pico dela (uma gravação muito alta não deixa as outras no chão);
+        # o volume percebido de cada uma é acertado depois pelo nivelar-sons.py
         nome = f'{art}_{raiz}_{cam}.mp3'
-        grava(x * (0.89 / pico), os.path.join(OUT, inst, nome), mono, kbps)
+        grava(x * (0.89 / (np.abs(x).max() or 1)), os.path.join(OUT, inst, nome), mono, kbps)
         lista.append([raiz, cam, f'{inst}/{nome}'])
     INDICE.setdefault(inst, {})[art] = lista
     print(f'{inst}/{art}: {len(lista)} amostras')

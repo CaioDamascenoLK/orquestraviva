@@ -32,7 +32,7 @@ Também roda no navegador: `node servidor.js` e abra http://localhost:47900.
 - `npm install` e `npm start` abrem o app; `node servidor.js` só a página.
 - `app/motor.js` é o motor (instrumentos, teoria, agendamento, loop); `app/compositor.js` as músicas prontas e o compositor; `app/midi.js` lê e escreve MIDI; `app/gravar.js` grava.
 - `node scripts/teste.js` é o teste rápido. O GitHub publica uma versão nova quando o número do `package.json` muda.
-- `scripts/preparar-sons-hq.py` gera `app/sons/` e o `indice.json` a partir dos bancos de sons acima (tira o silêncio do começo, corta, normaliza e converte).
+- `scripts/preparar-sons-hq.py` gera `app/sons/` e o `indice.json` a partir dos bancos de sons acima (tira o silêncio do começo, corta, normaliza e converte); depois `scripts/nivelar-sons.py` mede o volume percebido de cada gravação e grava o ganho no índice.
 
 ## Créditos
 
