@@ -88,7 +88,15 @@
     const at = S.atual, box = $('#camadas');
     if (!at) { box.innerHTML = ''; return; }
     if (at.tipo === 'midi') {
-      box.innerHTML = at.peca.insts.map(i => `<div class="camada" style="--cor:${corDe(i)}"><i class="luz" data-luz="i:${esc(i)}"></i><span class="c-nome">${esc(OV.nomeInst(i))}</span><span class="c-papel">${esc(OV.FAMILIAS[OV.INST[i][3]])}</span></div>`).join('');
+      const pc = at.peca, mudos = pc.mudos || new Set(), temBateria = pc.notas.some(x => x.inst.startsWith('bateria:'));
+      const todos = Object.entries(OV.FAMILIAS).map(([f, nf]) => [f, nf, Object.entries(OV.INST).filter(([, v]) => v[3] === f)]);
+      box.innerHTML = pc.insts.map(i => {
+        const agora = (pc.troca && pc.troca[i]) || i;
+        return `<div class="camada ${mudos.has(i) ? 'muda' : ''}" style="--cor:${corDe(agora)}">
+          <button class="c-liga" data-mudamidi="${esc(i)}" title="${mudos.has(i) ? 'Soltar' : 'Calar'}"><i class="luz" data-luz="i:${esc(i)}"></i></button>
+          <select class="c-inst" data-trocamidi="${esc(i)}" aria-label="Instrumento">${todos.map(([, nf, l]) => `<optgroup label="${nf}">${l.map(([k, v]) => `<option value="${k}" ${k === agora ? 'selected' : ''}>${esc(v[2])}</option>`).join('')}</optgroup>`).join('')}</select>
+          <span class="c-papel">${agora === i ? 'original' : 'no lugar de ' + esc(OV.nomeInst(i).toLowerCase())}</span></div>`;
+      }).join('') + (temBateria ? `<div class="camada ${mudos.has('bateria') ? 'muda' : ''}" style="--cor:${corDe('bateria')}"><button class="c-liga" data-mudamidi="bateria" title="Calar ou soltar"><i class="luz" data-luz="i:bateria"></i></button><span class="c-nome">Bateria</span><span class="c-papel">canal 10</span></div>` : '');
       return;
     }
     const m = at.m, t = S.p.tensao / 100;
@@ -121,7 +129,7 @@
     if (ev.tipo === 'nota') {
       const quando = (ev.t - A.currentTime) * 1000;
       setTimeout(() => {
-        const k = ev.ci >= 0 ? 'c:' + ev.ci : ev.ci === -3 ? 'i:' + (ev.bateria ? 'bateria' : ev.inst) : null;
+        const k = ev.ci >= 0 ? 'c:' + ev.ci : ev.ci === -3 ? 'i:' + (ev.orig || (ev.bateria ? 'bateria' : ev.inst)) : null;
         if (k) LUZES.set(k, performance.now() + Math.max(120, Math.min(600, ev.dur * 1000)));
         if (parts.length < 400) parts.push({ x: ((ev.n - 24) / 84), vida: 1, dur: Math.max(0.25, Math.min(3, ev.dur)), cor: corDe(ev.bateria ? 'bateria' : ev.inst), tam: 2 + ev.vel / 18, y: 0.92, vy: 0.12 + Math.random() * 0.1, bat: ev.bateria });
       }, Math.max(0, quando));
@@ -188,8 +196,13 @@
   }
   function carregaPecasGuardadas() {
     for (const x of LS.get('ov.pecas', [])) {
-      try { const bin = atob(x.b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); const p = MIDI.ler(u.buffer); p.nome = x.nome; S.pecas.push(p); } catch {}
+      try { const bin = atob(x.b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); const p = MIDI.ler(u.buffer); p.nome = x.nome; p.troca = x.troca || {}; p.mudos = new Set(x.mudos || []); S.pecas.push(p); } catch {}
     }
+  }
+  // as trocas de instrumento e as camadas caladas ficam guardadas junto com a peça
+  function guardaAjustes(pc) {
+    const lista = LS.get('ov.pecas', []), x = lista.find(y => y.nome === pc.nome);
+    if (x) { x.troca = pc.troca || {}; x.mudos = [...(pc.mudos || [])]; LS.set('ov.pecas', lista); }
   }
   async function abrirPeca(peca) {
     if (motor.musica) motor.parar(0.8);
@@ -385,6 +398,7 @@
     if (d.apaga) { S.minhas = S.minhas.filter(m => m.id !== d.apaga); LS.set('ov.minhas', S.minhas); renderTudo(); return; }
     if (d.peca) { abrirPeca(S.pecas[+d.peca]); return; }
     if (d.apagaPeca) { const p = S.pecas.splice(+d.apagaPeca, 1)[0]; LS.set('ov.pecas', LS.get('ov.pecas', []).filter(x => x.nome !== p.nome)); if (S.atual && S.atual.peca === p) { tocador.parar(); S.atual = null; } renderTudo(); return; }
+    if (d.mudamidi) { const pc = S.atual.peca; pc.mudos = pc.mudos || new Set(); if (pc.mudos.has(d.mudamidi)) pc.mudos.delete(d.mudamidi); else pc.mudos.add(d.mudamidi); guardaAjustes(pc); renderCamadas(); return; }
     if (d.muda) { const ci = +d.muda; motor.mudo(ci, !motor.p.mudas.has(ci)); renderCamadas(); return; }
     if (d.pad) { motor.pad(d.pad); flashPad(d.pad); return; }
     if (d.baixar === 'ptr') { if (ultima && ultima.notas.length) { abrirPartitura(PARTITURA.deNotas(ultima.notas, { bpm: ultima.bpm, titulo: ultima.nome })); b.closest('.modal').hidden = true; } else toast('Não teve nenhuma nota nessa gravação.', true); return; }
@@ -410,7 +424,7 @@
       case 'exportar': return abrirExportar();
       case 'e-ir': return exportar();
       case 'nova-ptr': return abrirPartitura(PARTITURA.nova());
-      case 'na-partitura': { const pc = S.atual.peca; tocador.parar(); return abrirPartitura(PARTITURA.deNotas(pc.notas.filter(x => !x.inst.startsWith('bateria:')).map(x => ({ ...x })), { bpm: pc.bpm, titulo: pc.nome })); }
+      case 'na-partitura': { const pc = S.atual.peca, mud = pc.mudos || new Set(); tocador.parar(); return abrirPartitura(PARTITURA.deNotas(pc.notas.filter(x => !x.inst.startsWith('bateria:') && !mud.has(x.inst)).map(x => ({ ...x, inst: (pc.troca && pc.troca[x.inst]) || x.inst })), { bpm: pc.bpm, titulo: pc.nome })); }
       case 'abrir-midi': $('#arq-midi').value = ''; $('#arq-midi').click(); return;
     }
   });
@@ -420,6 +434,11 @@
   document.addEventListener('drop', e => { e.preventDefault(); const fs = [...e.dataTransfer.files].filter(f => /\.midi?$/i.test(f.name)); if (fs.length) abrirMidis(fs); });
   document.addEventListener('change', e => {
     const t = e.target;
+    if (t.dataset.trocamidi) {
+      const pc = S.atual.peca, orig = t.dataset.trocamidi; pc.troca = pc.troca || {};
+      if (t.value === orig) delete pc.troca[orig]; else pc.troca[orig] = t.value;
+      OV.carregaInst(A, t.value); guardaAjustes(pc); renderCamadas(); return;
+    }
     if (t.dataset.troca !== undefined) {
       const ci = +t.dataset.troca, m = S.atual.m, c = m.camadas[ci];
       if (c.tipo === 'bateria') c.estilo = t.value; else { c.inst = t.value; OV.carregaInst(A, t.value); }

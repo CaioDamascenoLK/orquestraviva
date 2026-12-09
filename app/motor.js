@@ -407,12 +407,12 @@ const OV = (() => {
     camadasSilencio() { const t = this.proxT; for (const g of Object.values(this.camadas)) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0.0001, t, 0.03); } this.silAte = this.k + 1; }
     preparaGolpe(k, semPrato) { this.golpes = this.golpes || []; this.golpes.push({ k, semPrato }); }
 
-    agendarNota(inst, n, quando, dur, vel, dest, ci) {
+    agendarNota(inst, n, quando, dur, vel, dest, ci, orig) {
       const a = this.a;
-      if (inst.startsWith('bateria:')) { tambor(a, dest, inst.slice(8), quando, vel); this.emite({ tipo: 'nota', inst: 'bateria', n: { bumbo: 36, caixa: 38, chimbal: 42 }[inst.slice(8)], t: quando, dur: 0.1, vel, ci, bateria: true }); return; }
+      if (inst.startsWith('bateria:')) { tambor(a, dest, inst.slice(8), quando, vel); this.emite({ tipo: 'nota', inst: 'bateria', n: { bumbo: 36, caixa: 38, chimbal: 42 }[inst.slice(8)], t: quando, dur: 0.1, vel, ci, bateria: true, orig }); return; }
       if (!pronto(inst)) return;
       const v = new Voz(a, dest, inst, n, quando, vel, quando + dur);
-      if (v.ok) { v.estender(quando + dur + 0.1); this.emite({ tipo: 'nota', inst, n, t: quando, dur, vel, ci }); }
+      if (v.ok) { v.estender(quando + dur + 0.1); this.emite({ tipo: 'nota', inst, n, t: quando, dur, vel, ci, orig }); }
     }
     // o "golpe" que abre a virada e a volta do silêncio: prato ao contrário chegando + golpe de orquestra + tímpano
     golpe(t0, semPrato) {

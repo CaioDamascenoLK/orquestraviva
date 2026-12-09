@@ -153,10 +153,17 @@ const MIDI = (() => {
       while (this.i < ns.length && ns[this.i].t < ate) {
         const x = ns[this.i++], q = this.t0 + x.t / this.vel;
         if (q < a.currentTime) continue;
-        this.m.agendarNota(x.inst, x.n, q, x.dur / this.vel, x.vel, this.bus.entrada, -3);
+        // camadas: o instrumento pode ter sido trocado ou calado na tela
+        const orig = x.inst.startsWith('bateria:') ? 'bateria' : x.inst, pc = this.peca;
+        if (pc.mudos && pc.mudos.has(orig)) continue;
+        const inst = (pc.troca && pc.troca[x.inst]) || x.inst;
+        if (!inst.startsWith('bateria:') && !OV.pronto(inst)) { OV.carregaInst(this.m.a, inst); continue; }
+        this.m.agendarNota(inst, inst === x.inst ? x.n : this.encaixa(inst, x.n), q, x.dur / this.vel, x.vel, this.bus.entrada, -3, orig);
       }
       if (this.i >= ns.length && a.currentTime > this.t0 + this.peca.dur / this.vel + 0.5) { this.parar(true); this.m.emite({ tipo: 'midi', estado: 'fim' }); }
     }
+    // nota fora do alcance do instrumento novo: muda de oitava
+    encaixa(inst, n) { const [lo, hi] = OV.INST[inst]; while (n < lo) n += 12; while (n > hi) n -= 12; return n; }
     parar(semAviso) {
       clearInterval(this.timer); this.timer = 0;
       if (this.bus) { const g = this.bus.saida.gain, t = this.m.a.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(0.0001, t, 0.08); this.bus = null; }
