@@ -131,7 +131,7 @@ const OV = (() => {
      Alguns instrumentos são montados com os outros (orquestra de cordas = violinos + violas + cellos + baixos). */
   const BUF = new Map(), CARREGANDO = new Map(), AMOS = {};
   let BASE = 'sons/', INDICE = null;
-  const GANHO_BASE = 1.5; // as gravações novas já vêm normalizadas
+  const GANHO_BASE = 1.9; // as gravações novas já vêm normalizadas
 
   function indice() {
     if (!INDICE) INDICE = fetch(BASE + 'indice.json').then(r => r.json()).catch(() => ({}));
@@ -188,19 +188,40 @@ const OV = (() => {
   const instsDe = m => [...new Set((m.camadas || []).map(c => c.inst).filter(i => INST[i]).concat(['timpani', 'reverse_cymbal', 'prato', 'bumbo', 'caixa', (m.camadas || []).some(c => c.tipo === 'bateria') ? 'bumbo' : 'gongo']))];
 
   let IR = null;
+  /* Sala de concerto: pré-atraso, reflexões das paredes nos primeiros 80 ms (cada uma de um lado)
+     e a cauda, que perde os agudos mais rápido que os graves (o ar e a madeira absorvem o agudo).
+     Ruído branco com o mesmo decaimento em tudo (o jeito antigo) soa metálico, de "efeito". */
   function impulso(a) {
-    const dur = 3.2, len = Math.floor(a.sampleRate * dur), b = a.createBuffer(2, len, a.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c), r = rng(77, c); for (let i = 0; i < len; i++) { const t = i / len; d[i] = (r() * 2 - 1) * Math.pow(1 - t, 3.2) * (i < 200 ? i / 200 : 1); } }
+    const sr = a.sampleRate, dur = 2.8, len = Math.floor(sr * dur), b = a.createBuffer(2, len, sr);
+    const pre = Math.floor(0.018 * sr), rtGrave = 2.3, rtAgudo = 0.9;
+    for (let c = 0; c < 2; c++) {
+      const d = b.getChannelData(c), r = rng(77, c);
+      // cauda: grave e agudo separados por um filtro de um polo, cada um com seu tempo de decaimento
+      let lp = 0, lp2 = 0;
+      for (let i = pre; i < len; i++) {
+        const t = (i - pre) / sr, n = r() * 2 - 1;
+        lp += (n - lp) * 0.06; lp2 += (lp - lp2) * 0.25;
+        const grave = lp2 * Math.exp(-6.9 * t / rtGrave) * 2.4, agudo = (n - lp) * Math.exp(-6.9 * t / rtAgudo) * 0.55;
+        const entra = Math.min(1, t / 0.06); // a cauda vai crescendo enquanto as reflexões chegam
+        d[i] = (grave + agudo) * entra * 0.6;
+      }
+      // reflexões iniciais
+      const rr = rng(91, c);
+      for (let k = 0; k < 14; k++) {
+        const tt = 0.008 + rr() * 0.075, i = pre + Math.floor(tt * sr), g = (0.5 + rr() * 0.5) * Math.exp(-tt * 18) * (k % 2 === c ? 1 : 0.55);
+        if (i < len) d[i] += (rr() < 0.5 ? -1 : 1) * g;
+      }
+    }
     return b;
   }
   // barramento: entrada -> compressor -> ganho -> saída (+ sala)
   function barramento(a, destino, ganho = 1, sala = 0.27) {
     const entrada = a.createGain(), comp = a.createDynamicsCompressor(), saida = a.createGain();
-    comp.threshold.value = -20; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.01; comp.release.value = 0.25;
+    comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 2.5; comp.attack.value = 0.03; comp.release.value = 0.3;
     saida.gain.value = GANHO_BASE * ganho;
     if (!IR || IR.sampleRate !== a.sampleRate) IR = impulso(a);
     const cv = a.createConvolver(), ret = a.createGain(), envio = a.createGain();
-    cv.buffer = IR; ret.gain.value = sala; envio.gain.value = 0.55;
+    cv.buffer = IR; ret.gain.value = sala * 1.3; envio.gain.value = 0.55;
     entrada.connect(comp); entrada.connect(envio); envio.connect(cv); cv.connect(ret); ret.connect(saida);
     comp.connect(saida); saida.connect(destino);
     return { entrada, saida, sala: ret };
@@ -209,6 +230,13 @@ const OV = (() => {
   /* Uma nota. Nota longa usa a gravação sustentada; se durar mais que ela, emenda pedaços do meio
      da gravação com fade cruzado. Cada nota ganha uma variação mínima de afinação, como num músico de verdade. */
   const XF = 0.45, PICO_CRESC = 3.5;
+  // onde cada um senta na orquestra, visto da plateia (-1 esquerda, 1 direita)
+  const PANORAMA = {
+    violin: -0.42, viola: 0.08, cello: 0.32, contrabass: 0.5, orchestral_harp: -0.6, celesta: -0.5, acoustic_grand_piano: -0.3,
+    flute: -0.18, piccolo: -0.25, oboe: 0.12, clarinet: -0.12, bassoon: 0.2, english_horn: 0.15,
+    french_horn: -0.38, trumpet: 0.12, trombone: 0.32, tuba: 0.42, timpani: -0.05, bumbo: 0.15, caixa: 0.2, prato: 0.28, gongo: 0.3, triangulo: 0.25, pandeiro: 0.2,
+    glockenspiel: 0.35, marimba: 0.3, xylophone: 0.32, tubular_bells: 0.25, choir_aahs: 0.02, voice_oohs: -0.02
+  };
   class Voz {
     constructor(a, dest, inst, n, t, vel, fim, art = 'sus') {
       const cfg = INST[inst], am = escolhe(inst, n, vel, art);
@@ -217,11 +245,19 @@ const OV = (() => {
       this.a = a; this.buf = am.buf; this.rate = Math.pow(2, (n - am.raiz) / 12 + desafina / 1200);
       this.sust = !!cfg[4] && (art === 'sus' || art === 'trem'); this.rel = art === 'curto' ? 0.15 : cfg[7];
       this.iniLoop = Math.max(0.5, this.buf.duration * 0.35);
-      this.out = a.createGain(); this.out.connect(dest);
+      this.out = a.createGain();
+      const pan = PANORAMA[inst];
+      if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan + (Math.random() - 0.5) * 0.06)); this.out.connect(p); p.connect(dest); this.pan = p; }
+      else this.out.connect(dest);
       // com camadas de força, a gravação já tem a cor certa: o volume varia menos
       const curva = am.camadas ? (am.forte ? 0.55 : 0.75) : 1.25;
       const pico = Math.max(0.0001, cfg[5] * Math.pow(vel / 127, curva) * 0.5);
-      this.out.gain.setValueAtTime(0.0001, t); this.out.gain.linearRampToValueAtTime(pico, t + (art === 'sus' ? Math.min(cfg[6], 0.08) : 0.004));
+      const ata = art === 'sus' ? Math.min(cfg[6], 0.08) : 0.004, g = this.out.gain;
+      g.setValueAtTime(0.0001, t);
+      if (this.sust && fim != null && fim - t > 2.2) {
+        // nota longa "respira": começa um pouco mais baixa, cresce até o meio e relaxa (como um arco de verdade)
+        g.linearRampToValueAtTime(pico * 0.72, t + ata); g.linearRampToValueAtTime(pico, t + (fim - t) * 0.45); g.linearRampToValueAtTime(pico * 0.82, fim);
+      } else g.linearRampToValueAtTime(pico, t + ata);
       this.fontes = []; this.fim = null; this.ate = t;
       this.seg(t, 0, false);
       if (fim != null) this.soltar(fim);
@@ -381,7 +417,8 @@ const OV = (() => {
             if (ult && meio === 1) gg = g0 + 7 + (rf() < 0.5 ? 0 : 2);
             else if (i) gg += [-2, -1, -1, 1, 1, 2][Math.floor(r() * 6)];
             const prox = ult ? B : rit[i + 1];
-            add(grau(m, gg, oit), b, Math.max(0.4, (prox - b) * (c.longa ? 1.05 : 0.9)), ult ? 82 : 92 - i * 3);
+            // em instrumento que sustenta, a nota emenda na próxima (legato); em dedilhado, solta um pouquinho antes
+            add(grau(m, gg, oit), b, Math.max(0.4, (prox - b) * (INST[c.inst] && INST[c.inst][4] ? 1.06 : 0.9)), ult ? 82 : 92 - i * 3);
           });
           break;
         }
@@ -499,7 +536,9 @@ const OV = (() => {
         if (this.parando) { this.finaliza(ini, beat); return; }
         if (!sil) {
           for (const [inst, n, b, d, vel, ci] of compasso(m, this.semente, k, p)) {
-            const quando = ini + b * beat;
+            // ninguém toca exatamente no grid: alguns milissegundos pra frente ou pra trás (menos na percussão)
+            const tipo = m.camadas[ci] && m.camadas[ci].tipo, solto = tipo === 'bateria' || tipo === 'pulso' ? 0.004 : tipo === 'pad' || tipo === 'drone' ? 0.03 : 0.014;
+            const quando = ini + b * beat + (b === 0 && tipo !== 'pad' ? 0 : (Math.random() - 0.5) * solto);
             if (quando < this.a.currentTime + 0.01 && !this.offline) continue;
             this.agendarNota(inst, n, quando, d * beat, vel, this.camadas[ci], ci);
           }

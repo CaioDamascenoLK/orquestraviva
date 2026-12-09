@@ -198,6 +198,7 @@ const PARTITURA = (() => {
   function tocar() {
     if (!ctx || !E.p) return;
     if (E.tocando) return parar();
+    if (ctx.antesDeTocar) ctx.antesDeTocar();
     const { motor, A } = ctx, spt = 60 / E.p.bpm / 4, ini = E.escrever && E.cursor < fimPeca() ? Math.floor(E.cursor / tamCompasso()) * tamCompasso() : 0;
     Promise.all(E.p.pautas.map(pt => OV.carregaInst(A, pt.inst))).then(() => {
       const bus = motor.busMidi(), t0 = A.currentTime + 0.15;

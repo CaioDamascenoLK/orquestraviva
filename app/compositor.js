@@ -96,7 +96,7 @@ const COMPOSITOR = (() => {
       ]
     },
     descanso: {
-      ganho: 1, nome: 'Descanso', desc: 'fogueira, acampamento, conversa', raiz: 53, modo: 'maior', bpm: 68, comp: 4, prog: [0, 4, 5, 3], porAcorde: 2,
+      ganho: 1.3, nome: 'Descanso', desc: 'fogueira, acampamento, conversa', raiz: 53, modo: 'maior', bpm: 68, comp: 4, prog: [0, 4, 5, 3], porAcorde: 2,
       camadas: [
         { tipo: 'arpejo', inst: 'orchestral_harp', oit: 0, de: 0, vol: 0.55, div: 2 },
         { tipo: 'pad', inst: 'string_ensemble_1', oit: 0, de: 0.1, vol: 0.4 },
