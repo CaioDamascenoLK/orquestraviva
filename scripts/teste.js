@@ -56,5 +56,37 @@ assert.strictEqual(volta.notas.length, 3); assert.deepStrictEqual(volta.insts.so
   const midiCurtas = MIDI.ler(MIDI.escrever(P.paraNotas(curtas), { bpm: 100 }).buffer);
   assert.deepStrictEqual(P.deNotas(midiCurtas.notas, { bpm: 100 }).pautas[0].notas, curtas.pautas[0].notas);
 }
+// Expressão na partitura: andamento, rampas, ornamentação e MusicXML.
+{
+  const X = require('../app/expressao.js'), P = require('../app/partitura.js');
+  const p = P.nova(); p.bpm = 120;
+  p.pautas[0].notas = [
+    { t: 0, d: 4, n: 60, marcas: { dinamica: 'p', articulacao: 'tenuto' }, trechos: { crescendo: 8, frase: 8 } },
+    { t: 4, d: 4, n: 62, marcas: { ataque: 'acento', articulacao: 'staccato' } },
+    { t: 8, d: 4, n: 64, marcas: { dinamica: 'f', ornamento: 'trilo' }, trechos: { diminuendo: 12, ritardando: 12 } },
+    { t: 12, d: 4, n: 65, marcas: { ornamento: 'mordente' } },
+    { t: 16, d: 4, n: 67, marcas: { ornamento: 'apogiatura', pausa: 'fermata', ataque: 'sfz' } },
+    { t: 20, d: 4, n: 69, marcas: { dinamica: 'mf' }, trechos: { accelerando: 4 } }
+  ];
+  const { tempo, lista } = X.eventos(p);
+  for (const t of [0, 4, 8, 10, 12, 16, 18, 20, 22, 24, 32]) assert(Math.abs(tempo.posicao(tempo.segundos(t)) - t) < 1e-8);
+  assert.strictEqual(lista[0].vel, 53);
+  assert.strictEqual(lista[0].op.legato, true);
+  assert(lista[0].op.curva.at(-1)[1] > 1, 'crescendo também muda o volume durante a nota');
+  assert(lista[1].dur < 0.25 && lista[1].vel > lista[0].vel);
+  assert(lista.find(n => n.x.t === 8).vel > lista.find(n => n.x.t === 12).vel);
+  assert(lista.filter(n => n.x.t === 8).length > 2);
+  assert.deepStrictEqual(lista.filter(n => n.x.t === 12).map(n => n.n), [65, 63, 65]);
+  assert.deepStrictEqual(lista.filter(n => n.x.t === 16).map(n => n.n), [69, 67]);
+  assert(tempo.segundos(20) - tempo.segundos(16) > tempo.segundos(12) - tempo.segundos(8));
+  assert(tempo.segundos(24) - tempo.segundos(20) < 0.5);
+  assert.strictEqual(P.paraNotas(p).length, lista.length);
+  const xml = P.musicXML(p);
+  for (const marca of ['<p/>', '<f/>', '<mf/>', '<sfz/>', '<tenuto/>', '<staccato/>', '<accent/>',
+    '<fermata/>', '<trill-mark/>', '<mordent/>', '<grace ', '<slur type="start"', '<slur type="stop"',
+    '<wedge type="crescendo"', '<wedge type="diminuendo"', '<words>rit.</words>', '<words>accel.</words>']) {
+    assert(xml.includes(marca), 'MusicXML sem ' + marca);
+  }
+}
 console.log('tudo certo: ' + notas + ' notas compostas, ' + Object.keys(OV.INST).length + ' instrumentos');
 process.exit(0);
