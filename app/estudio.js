@@ -80,12 +80,18 @@ const ESTUDIO = (() => {
     } else for (const cl of E.p.playlist) { const pd = E.p.padroes.find(q => q.id === cl.p); if (pd && cl.c * pc < ate && (cl.c + pd.compassos) * pc > de) add(pd, cl.c * pc); }
     return out;
   }
+  // cada "tocar" ganha um número: se parar (ou tocar de novo) enquanto os sons carregam, o pedido velho é ignorado
+  let geracao = 0, carregando = false;
+  const estaTocando = () => !!E.tocando || carregando;
   function tocar(de = 0) {
     if (!ctx || !E.p) return;
     parar(true);
-    const { A, motor } = ctx;
+    const { A, motor } = ctx, minha = ++geracao;
     if (ctx.antesDeTocar) ctx.antesDeTocar();
+    carregando = true; renderTopo(); if (ctx.aoMudarTocando) setTimeout(ctx.aoMudarTocando, 0);
     Promise.all(E.p.canais.map(c => OV.carregaInst(A, c.inst))).then(() => {
+      if (minha !== geracao) return;
+      carregando = false;
       const g = grafo(A, motor.mix), spp = 60 / E.p.bpm / PPT;
       E.tocando = { g, t0: A.currentTime + 0.1 - de * spp, prox: de, spp, timer: setInterval(tick, 25) };
       if (ctx.aoMudarTocando) setTimeout(ctx.aoMudarTocando, 0);
@@ -104,6 +110,7 @@ const ESTUDIO = (() => {
     tk.prox = ate;
   }
   function parar(quieto) {
+    if (carregando) { carregando = false; geracao++; if (ctx.aoMudarTocando) setTimeout(ctx.aoMudarTocando, 0); if (!quieto) desenhaTudo(); }
     const tk = E.tocando; if (!tk) return;
     clearInterval(tk.timer); E.tocando = null; if (ctx.aoMudarTocando) setTimeout(ctx.aoMudarTocando, 0);
     for (const n of Object.values(tk.g.canais)) { n.vol.gain.cancelScheduledValues(0); n.vol.gain.setTargetAtTime(0, ctx.A.currentTime, 0.05); }
@@ -239,7 +246,7 @@ const ESTUDIO = (() => {
     if (d.esmodo) { E.modo = d.esmodo; if (E.tocando) tocar(0); desenhaTudo(); return; }
     if (d.espl !== undefined) { E.padrao = +d.espl; desenhaTudo(); return; }
     switch (b.id) {
-      case 'es-tocar': if (E.tocando) parar(); else tocar(0); return;
+      case 'es-tocar': if (estaTocando()) parar(); else tocar(0); return;
       case 'es-gravar': E.gravando = !E.gravando; if (E.gravando && !E.tocando) tocar(0); renderTopo(); return;
       case 'es-npadrao': { const pd = novoPadrao('Padrão ' + (E.p.padroes.length + 1), padraoAtual() ? padraoAtual().compassos : 1); E.p.padroes.push(pd); E.padrao = E.p.padroes.length - 1; mudou(); desenhaTudo(); return; }
       case 'es-clone': { const o = padraoAtual(), pd = JSON.parse(JSON.stringify(o)); pd.id = uid(); pd.nome = o.nome + ' (cópia)'; E.p.padroes.push(pd); E.padrao = E.p.padroes.length - 1; mudou(); desenhaTudo(); return; }
@@ -275,7 +282,8 @@ const ESTUDIO = (() => {
   function renderTopo() {
     if (document.activeElement !== $('#es-nome')) $('#es-nome').value = E.p.nome;
     $('#es-bpm').value = E.p.bpm;
-    $('#es-tocar').innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-${E.tocando ? 'parar' : 'play'}"/></svg><span>${E.tocando ? 'Parar' : 'Tocar'}</span>`; $('#es-tocar').classList.toggle('on', !!E.tocando);
+    const tc = estaTocando();
+    $('#es-tocar').innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-${tc ? 'parar' : 'play'}"/></svg><span>${tc ? 'Parar' : 'Tocar'}</span>`; $('#es-tocar').classList.toggle('on', tc);
     $('#es-gravar').classList.toggle('on', E.gravando);
     $$('[data-esmodo]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.esmodo === E.modo)));
     $$('[data-esaba]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.esaba === E.aba)));
@@ -434,7 +442,7 @@ const ESTUDIO = (() => {
   // teclas do estúdio (quando ele está aberto)
   function tecla(ev) {
     if (!E.p) return false;
-    if (ev.key === ' ') { if (E.tocando) parar(); else tocar(0); return true; }
+    if (ev.key === ' ') { if (estaTocando()) parar(); else tocar(0); return true; }
     if ((ev.key === 'Delete' || ev.key === 'Backspace') && E.sel) { const l = notasDe(padraoAtual(), canalAtual().id), i = l.indexOf(E.sel); if (i >= 0) l.splice(i, 1); E.sel = null; mudou(); desenhaRolo(); renderRack(); return true; }
     if ((ev.key === 'ArrowUp' || ev.key === 'ArrowDown') && E.sel) { E.sel.n += (ev.key === 'ArrowUp' ? 1 : -1) * (ev.ctrlKey ? 12 : 1); previa(canalAtual(), E.sel.n); mudou(); desenhaRolo(); return true; }
     return false;
@@ -448,6 +456,6 @@ const ESTUDIO = (() => {
   }
   // notas (em segundos) de um projeto qualquer, sem abrir ele
   function notasDoProjeto(p) { const velho = E.p, vp = E.padrao; E.p = p; E.padrao = 0; try { return paraNotas('musica'); } finally { E.p = velho; E.padrao = vp; } }
-  return { notasDoProjeto, get instCanal() { return E.p && E.p.canais[E.canal] ? E.p.canais[E.canal].inst : null; }, montar, abrir, novo, deNotas, deMusica, entrada, tecla, parar, desenhaTudo, get aberto() { return E.p; }, get tocando() { return !!E.tocando; } };
+  return { notasDoProjeto, get instCanal() { return E.p && E.p.canais[E.canal] ? E.p.canais[E.canal].inst : null; }, montar, abrir, novo, deNotas, deMusica, entrada, tecla, parar, desenhaTudo, get aberto() { return E.p; }, get tocando() { return estaTocando(); } };
 })();
 if (typeof module !== 'undefined') module.exports = ESTUDIO;

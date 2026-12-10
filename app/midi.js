@@ -170,7 +170,11 @@ const MIDI = (() => {
     encaixa(inst, n) { const [lo, hi] = OV.INST[inst]; while (n < lo) n += 12; while (n > hi) n -= 12; return n; }
     parar(semAviso) {
       clearInterval(this.timer); this.timer = 0;
-      if (this.bus) { const g = this.bus.saida.gain, t = this.m.a.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(0.0001, t, 0.08); this.bus = null; }
+      if (this.bus) {
+        const b = this.bus, g = b.saida.gain, t = this.m.a.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + 0.08); this.bus = null;
+        // solta o barramento velho (senão cada play/stop deixa um pendurado e o som vai pesando)
+        if (!(this.m.a instanceof (globalThis.OfflineAudioContext || function () {}))) setTimeout(() => { try { b.saida.disconnect(); } catch (e) { } }, 300);
+      }
       if (!semAviso) this.m.emite({ tipo: 'midi', estado: 'parado' });
     }
   }

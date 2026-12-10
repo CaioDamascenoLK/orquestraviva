@@ -99,16 +99,21 @@
   }
 
   /* =================== TOCAR =================== */
+  // cada pedido de tocar ganha um número: parar (ou trocar de música) durante o carregamento cancela o velho
+  let pedido = 0, carregandoMusica = false;
   async function tocarMusica(m, semente) {
     tocador.parar(true); PARTITURA.parar(); ESTUDIO.parar();
+    const meu = ++pedido;
     S.atual = { tipo: 'musica', m, semente: semente || m.semente || ((Math.random() * 4294967295) >>> 0) };
-    trocaVista('palco'); renderTudo(); acorda();
+    trocaVista('palco'); acorda();
     const faltam = OV.instsDe(m).filter(i => !OV.pronto(i));
-    if (faltam.length) { $('#carregando').hidden = false; await motor.carregar(m); $('#carregando').hidden = true; }
-    if (S.atual.m !== m) return;
+    if (faltam.length) { carregandoMusica = true; renderTudo(); $('#carregando').hidden = false; await motor.carregar(m); }
+    if (meu !== pedido) return;
+    carregandoMusica = false; $('#carregando').hidden = true;
     motor.p.mudas.clear(); motor.tocar(m, S.atual.semente);
     renderTudo();
   }
+  function cancelaCarregamento() { if (!carregandoMusica) return false; pedido++; carregandoMusica = false; $('#carregando').hidden = true; renderTudo(); return true; }
   const TEMA = { on: false, notas: [] };
   function alternaTema() {
     if (!TEMA.on) {
@@ -190,7 +195,7 @@
   /* =================== TOPO / TRANSPORTE =================== */
   const NOMES_VISTA = { biblioteca: 'Biblioteca', palco: 'Palco', partitura: 'Partitura', estudio: 'Estúdio' };
   function renderTopo() {
-    const at = S.atual, tocando = !!motor.musica || tocador.tocando;
+    const at = S.atual, tocando = !!motor.musica || tocador.tocando || carregandoMusica;
     let tipo = NOMES_VISTA[S.vista], nome = '';
     if (S.vista === 'partitura' && PARTITURA.aberta) nome = PARTITURA.aberta.titulo;
     else if (S.vista === 'estudio' && ESTUDIO.aberto) nome = ESTUDIO.aberto.nome;
@@ -209,7 +214,7 @@
     if (S.vista === 'partitura') { PARTITURA.tecla({ key: ' ' }); setTimeout(renderTopo, 50); return; }
     if (S.vista === 'estudio') { ESTUDIO.tecla({ key: ' ' }); setTimeout(renderTopo, 50); return; }
     const at = S.atual; if (!at) return;
-    if (at.tipo === 'musica') { if (motor.musica) { motor.parar(); renderTudo(); } else tocarMusica(at.m, at.semente); return; }
+    if (at.tipo === 'musica') { if (cancelaCarregamento()) return; if (motor.musica) { motor.parar(0.4); renderTudo(); } else tocarMusica(at.m, at.semente); return; }
     alternaMidi();
   }
 
@@ -298,14 +303,15 @@
   function guardaAjustes(pc) { const lista = LS.get('ov.pecas', []), x = lista.find(y => y.nome === pc.nome); if (x) { x.troca = pc.troca || {}; x.mudos = [...(pc.mudos || [])]; LS.set('ov.pecas', lista); } }
   async function abrirPeca(peca) {
     if (motor.musica) motor.parar(0.8);
+    cancelaCarregamento(); const meu = ++pedido;
     S.atual = { tipo: 'midi', peca }; trocaVista('palco'); renderTudo();
     $('#mp-dur').textContent = fmt(peca.dur); $('#mp-barra').value = 0; $('#mp-pos').textContent = '0:00'; pinta($('#mp-barra'));
     $('#carregando').hidden = false; await tocador.carregar(peca); $('#carregando').hidden = true;
-    if (S.atual.peca !== peca) return;
+    if (meu !== pedido || S.atual.peca !== peca) return;
     acorda(); PARTITURA.parar(); ESTUDIO.parar(); tocador.tocar(0); renderTopo();
   }
   function alternaMidi() {
-    if (!tocador.peca) return;
+    if (!tocador.peca || !$('#carregando').hidden) return;
     if (tocador.tocando) { tocador.pausa = tocador.posicao; tocador.parar(); }
     else { acorda(); PARTITURA.parar(); ESTUDIO.parar(); tocador.tocar(tocador.pausa && tocador.pausa < tocador.peca.dur - 0.5 ? tocador.pausa : 0); tocador.pausa = 0; }
     renderTopo();

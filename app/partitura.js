@@ -635,36 +635,60 @@ const PARTITURA = (() => {
   }
 
   /* =================== TOCAR =================== */
+  // Agenda as notas aos poucos (0,8 s à frente), não a peça inteira de uma vez: uma partitura grande
+  // viraria milhares de sons agendados, e parar não teria como cancelar. Cada "tocar" ganha um número;
+  // se parar enquanto os sons carregam, o pedido velho é ignorado.
+  let geracao = 0;
   function tocar(deOnde) {
     if (!ctx || !E.p) return;
     if (E.tocando) return parar();
     ctx.antesDeTocar && ctx.antesDeTocar();
-    const { motor, A } = ctx, spt = 60 / E.p.bpm / 4, T = tc();
+    const { motor, A } = ctx, spt = 60 / E.p.bpm / 4, T = tc(), minha = ++geracao;
     let ini = deOnde != null ? deOnde : E.sel.size ? Math.min(...[...E.sel].map(x => x.t)) : E.cursor.t > 0 && E.cursor.t < fimNotas() ? Math.floor(E.cursor.t / T) * T : 0;
     ini = Math.floor(ini);
+    E.tocando = { pendente: true }; renderBarra(); ctx.aoMudarTocando && ctx.aoMudarTocando();
     Promise.all(E.p.pautas.map(pt => OV.carregaInst(A, pt.inst))).then(() => {
-      const bus = motor.busMidi(), t0 = A.currentTime + 0.12, lista = [];
-      for (const pt of E.p.pautas) { if (pt.mudo) continue; for (const x of pt.notas) if (x.t >= ini) { motor.agendarNota(pt.inst, x.n, t0 + (x.t - ini) * spt, x.d * spt * 0.97, 90, bus.entrada, -4); lista.push(x); } }
-      E.tocando = { t0, ini, spt, bus, fim: (Math.max(fimNotas(), ini + 1) - ini) * spt, lista };
-      renderBarra(); anima(); ctx.aoMudarTocando && ctx.aoMudarTocando();
+      if (minha !== geracao || !E.tocando) return;
+      const lista = [];
+      for (const pt of E.p.pautas) { if (pt.mudo) continue; for (const x of pt.notas) if (x.t >= ini) lista.push({ x, inst: pt.inst }); }
+      lista.sort((a, b) => a.x.t - b.x.t);
+      const bus = motor.busMidi(), t0 = A.currentTime + 0.12;
+      E.tocando = { t0, ini, spt, bus, fim: (Math.max(fimNotas(), ini + 1) - ini) * spt, lista, i: 0, timer: setInterval(agenda, 50) };
+      agenda(); anima();
     });
   }
+  function agenda() {
+    const tk = E.tocando; if (!tk || tk.pendente) return;
+    const { motor, A } = ctx, ate = A.currentTime + 0.8;
+    while (tk.i < tk.lista.length) {
+      const it = tk.lista[tk.i], q = tk.t0 + (it.x.t - tk.ini) * tk.spt;
+      if (q > ate) break;
+      tk.i++;
+      if (q < A.currentTime - 0.03) continue;
+      motor.agendarNota(it.inst, it.x.n, q, it.x.d * tk.spt * 0.97, 90, tk.bus.entrada, -4);
+    }
+  }
   function parar() {
-    if (!E.tocando) return;
-    const g = E.tocando.bus.saida.gain, t = ctx.A.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(0.0001, t, 0.04);
-    E.tocando = null; if (svg) { svg.querySelectorAll('.cabeca.soando').forEach(e => e.classList.remove('soando')); const c = svg.querySelector('.agulha'); if (c) c.remove(); }
+    const tk = E.tocando; if (!tk) return;
+    E.tocando = null; geracao++;
+    if (tk.timer) clearInterval(tk.timer);
+    if (tk.bus) {
+      const g = tk.bus.saida.gain, t = ctx.A.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + 0.08);
+      setTimeout(() => { try { tk.bus.saida.disconnect(); } catch (e) { } }, 300);
+    }
+    if (svg) { svg.querySelectorAll('.cabeca.soando').forEach(e => e.classList.remove('soando')); const c = svg.querySelector('.agulha'); if (c) c.remove(); }
     renderBarra(); atualizaStatus(); ctx.aoMudarTocando && ctx.aoMudarTocando();
   }
   function anima() {
-    const tk = E.tocando; if (!tk || !svg) return;
+    const tk = E.tocando; if (!tk || tk.pendente || !svg) return;
     const dec = ctx.A.currentTime - tk.t0;
     if (dec > tk.fim + 0.25) { parar(); return; }
     const t = tk.ini + Math.max(0, dec) / tk.spt, T = tc(), c = Math.min(E.p.compassos - 1, Math.floor(t / T)), m = E.lay.porC[c], s = E.lay.sistemas[m.s];
     let ag = svg.querySelector('.agulha'); if (!ag) ag = el('rect', { class: 'agulha', width: 2, rx: 1 }, svg);
     const x = xDe(Math.min(t, E.p.compassos * T - 0.01));
     ag.setAttribute('x', x); ag.setAttribute('y', s.topo + SP); ag.setAttribute('height', s.fundo - s.topo - 2 * SP);
-    for (const n of tk.lista) { const e = ELS.get(n); if (e) e.classList.toggle('soando', t >= n.t && t < n.t + n.d); }
-    // rola a folha pra acompanhar
+    // acende só as notas perto de agora (a lista está em ordem)
+    for (let k = Math.max(0, tk.i - 200); k < tk.i; k++) { const n = tk.lista[k].x, e = ELS.get(n); if (e) e.classList.toggle('soando', t >= n.t && t < n.t + n.d); }
     const r = folhaEl.getBoundingClientRect(), ya = (s.topo - 20) * E.zoom, yb = (s.fundo + 20) * E.zoom, topoVis = folhaEl.scrollTop, fundoVis = topoVis + r.height - 40;
     if (ya < topoVis || yb > fundoVis) folhaEl.scrollTo({ top: Math.max(0, ya - 40 + paginaOffset()), behavior: 'smooth' });
     atualizaStatus(t);
