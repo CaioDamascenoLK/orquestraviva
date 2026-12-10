@@ -148,17 +148,18 @@ const ESTUDIO = (() => {
 
   /* ---------- importar ---------- */
   // notas em segundos (MIDI, gravação, partitura) -> projeto com padrões de 8 compassos
-  function deNotas(notas, { bpm = 110, nome = 'Projeto', comp = 4 } = {}) {
+  function deNotas(notas, { bpm = 110, nome = 'Projeto', comp = 4, passoMin = 1 } = {}) {
     const p = { id: 'e' + Date.now().toString(36), nome, bpm: Math.round(bpm), comp, canais: [], padroes: [], playlist: [] };
     const spp = 60 / bpm / PPT, pc = comp * PPT, BLOCO = 8, porInst = new Map();
     for (const x of notas) { const k = x.inst === 'bateria' ? 'bumbo' : x.inst; if (!OV.INST[k]) continue; if (!porInst.has(k)) porInst.set(k, novoCanal(k)); }
     p.canais = [...porInst.values()];
     const fim = notas.reduce((m, x) => Math.max(m, x.t + x.dur), 0), blocos = Math.max(1, Math.ceil(fim / spp / (BLOCO * pc)));
     for (let b = 0; b < blocos; b++) p.padroes.push(Object.assign(novoPadrao(blocos > 1 ? `Parte ${b + 1}` : 'Padrão 1', BLOCO), { cor: CORES[b % CORES.length] }));
+    const quantiza = t => Math.round(t / spp / passoMin) * passoMin;
     for (const x of notas) {
       const inst = x.inst === 'bateria' ? 'bumbo' : x.inst, c = porInst.get(inst); if (!c) continue;
-      const t = Math.round(x.t / spp), b = Math.min(blocos - 1, Math.floor(t / (BLOCO * pc))), pd = p.padroes[b];
-      (pd.notas[c.id] = pd.notas[c.id] || []).push({ t: t - b * BLOCO * pc, d: Math.max(1, Math.round(x.dur / spp)), n: x.n, v: x.vel || 100 });
+      const t = quantiza(x.t), b = Math.min(blocos - 1, Math.floor(t / (BLOCO * pc))), pd = p.padroes[b];
+      (pd.notas[c.id] = pd.notas[c.id] || []).push({ t: t - b * BLOCO * pc, d: Math.max(passoMin, quantiza(x.dur)), n: x.n, v: x.vel || 100 });
     }
     // a última parte fica do tamanho que a música tem de verdade
     const ult = p.padroes[blocos - 1], usado = Math.max(1, ...Object.values(ult.notas).flat().map(x => Math.ceil((x.t + x.d) / pc)));
@@ -340,8 +341,9 @@ const ESTUDIO = (() => {
     const cor = corDe(c.inst);
     for (const nt of pd.notas[c.id] || []) {
       const nx = g.teclado + nt.t * r.larg, ny = (119 - nt.n) * r.alt, sel = E.sel === nt;
-      x.fillStyle = cor; x.globalAlpha = 0.45 + 0.55 * (nt.v || 100) / 127; x.fillRect(nx + 1, ny + 1, nt.d * r.larg - 2, r.alt - 2); x.globalAlpha = 1;
-      if (sel) { x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.strokeRect(nx + 1, ny + 1, nt.d * r.larg - 2, r.alt - 2); }
+      const largura = Math.max(1, nt.d * r.larg - 2);
+      x.fillStyle = cor; x.globalAlpha = 0.45 + 0.55 * (nt.v || 100) / 127; x.fillRect(nx + 1, ny + 1, largura, r.alt - 2); x.globalAlpha = 1;
+      if (sel) { x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.strokeRect(nx + 1, ny + 1, largura, r.alt - 2); }
       if (nt.d * r.larg > 30) { x.fillStyle = 'rgba(0,0,0,.6)'; x.font = '9px system-ui'; x.fillText(nomeNota(nt.n), nx + 4, ny + r.alt - 4); }
     }
   }
@@ -356,12 +358,13 @@ const ESTUDIO = (() => {
       const { g, px, passo, n, naTecla } = posRolo(ev), pd = g.pd, c = canalAtual(), l = notasDe(pd, c.id);
       if (naTecla) { previa(c, n); return; }
       if (passo < 0 || passo >= g.passos) return;
-      const acha = l.find(x => x.n === n && passo >= x.t && passo < x.t + x.d);
+      const t = (px - g.teclado) / g.r.larg;
+      const acha = l.find(x => x.n === n && t >= x.t && t < x.t + x.d);
       if (ev.button === 2) { if (acha) { l.splice(l.indexOf(acha), 1); E.sel = null; mudou(); desenhaRolo(); renderRack(); } return; }
       cv.setPointerCapture(ev.pointerId);
       if (acha) {
         E.sel = acha; E.durNota = acha.d;
-        const naPonta = px > g.teclado + (acha.t + acha.d) * g.r.larg - 7;
+        const naPonta = px > g.teclado + (acha.t + acha.d) * g.r.larg - Math.min(7, acha.d * g.r.larg / 2);
         arrasto = { modo: naPonta ? 'estica' : 'move', nota: acha, dx: passo - acha.t, n0: acha.n };
       } else {
         const nova = { t: passo, d: Math.min(E.durNota, g.passos - passo), n, v: 100 };

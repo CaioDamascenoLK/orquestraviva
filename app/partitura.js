@@ -22,12 +22,20 @@ const PARTITURA = (() => {
   const G = {
     sol: '', fa: '', inteira: '', minima: '', preta: '',
     b8c: '', b8b: '', b16c: '', b16b: '',
-    pInt: '', pMin: '', pSem: '', pCol: '', pSemi: '',
+    b32c: '\uE244', b32b: '\uE245', b64c: '\uE246', b64b: '\uE247',
+    pInt: '', pMin: '', pSem: '', pCol: '', pSemi: '', pFusa: '\uE4E8', pSemifusa: '\uE4E9',
     bemol: '', bequadro: '', sust: '', ponto: '', metro: '',
     num: d => String(d).split('').map(c => String.fromCharCode(0xE080 + +c)).join('')
   };
-  const FIGS = [[16, 'Semibreve', '6'], [8, 'Mínima', '5'], [4, 'Semínima', '4'], [2, 'Colcheia', '3'], [1, 'Semicolcheia', '2']];
-  const NOMES_FIG = { 16: 'whole', 8: 'half', 4: 'quarter', 2: 'eighth', 1: '16th' };
+  const FIGS = [[16, 'Semibreve', '6'], [8, 'Mínima', '5'], [4, 'Semínima', '4'], [2, 'Colcheia', '3'], [1, 'Semicolcheia', '2'], [0.5, 'Fusa', '7'], [0.25, 'Semifusa', '8']];
+  const NOMES_FIG = { 16: 'whole', 8: 'half', 4: 'quarter', 2: 'eighth', 1: '16th', 0.5: '32nd', 0.25: '64th' };
+  const PASSO_MIN = 0.25, DIVISOES_XML = 4 / PASSO_MIN;
+  const quantiza = t => Math.round(t / PASSO_MIN) * PASSO_MIN;
+  const duracoesBase = FIGS.map(([d]) => d);
+  const duracoes = duracoesBase.flatMap(d => d > PASSO_MIN ? [d * 1.5, d] : [d]);
+  const pausas = { 16: G.pInt, 8: G.pMin, 4: G.pSem, 2: G.pCol, 1: G.pSemi, 0.5: G.pFusa, 0.25: G.pSemifusa };
+  const extrasHaste = fig => fig === 0.25 ? 1.6 * SP : fig === 0.5 ? 0.8 * SP : 0;
+  const bandeiras = { 2: [G.b8c, G.b8b], 1: [G.b16c, G.b16b], 0.5: [G.b32c, G.b32b], 0.25: [G.b64c, G.b64b] };
   const NATURAL = [0, 2, 4, 5, 7, 9, 11], LETRA_DE_PC = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6], NATURAIS = new Set(NATURAL);
   const LETRAS = 'CDEFGAB', NOME_LETRA = ['Dó', 'Ré', 'Mi', 'Fá', 'Sol', 'Lá', 'Si'];
   const BASE = { sol: 30, fa: 18 };              // linha de baixo: Mi4 (sol) e Sol2 (fá), em número diatônico (Dó4 = 28)
@@ -58,10 +66,10 @@ const PARTITURA = (() => {
   const naturalDe = dd => { const o = Math.floor(dd / 7), l = ((dd % 7) + 7) % 7; return { n: (o + 1) * 12 + NATURAL[l], letra: l }; };
   const nomeNota = (n, e, k) => { const g = grafia(n, e, k); return NOME_LETRA[g.letra] + (g.alt === 1 ? '♯' : g.alt === -1 ? '♭' : '') + Math.floor(g.dd / 7); };
   const claveDe = inst => { const r = OV.INST[inst]; return r && (r[0] + r[1]) / 2 < 58 ? 'fa' : 'sol'; };
-  const figuras = d => { const out = []; for (const v of [24, 16, 12, 8, 6, 4, 3, 2, 1]) while (d >= v) { out.push(v); d -= v; } return out; };
-  const baseFig = d => [16, 8, 4, 2, 1].find(v => v === d || v * 1.5 === d) || 1;
-  const pontuada = d => ![16, 8, 4, 2, 1].includes(d);
-  const valida = d => [24, 16, 12, 8, 6, 4, 3, 2, 1].includes(d);
+  const figuras = d => { const out = []; for (const v of duracoes) while (d >= v) { out.push(v); d -= v; } return out; };
+  const baseFig = d => duracoesBase.find(v => v === d || v * 1.5 === d) || PASSO_MIN;
+  const pontuada = d => !duracoesBase.includes(d);
+  const valida = d => duracoes.includes(d);
 
   /* ---------- estado ---------- */
   let ctx = null, raizEl = null, svg = null, folhaEl = null;
@@ -72,7 +80,7 @@ const PARTITURA = (() => {
   };
   const nova = (titulo = 'Partitura sem nome') => ({ id: 'p' + Date.now().toString(36), titulo, autor: '', bpm: 100, comp: 4, armadura: 0, compassos: 8, pautas: [{ inst: 'acoustic_grand_piano', clave: 'sol', mudo: false, notas: [] }] });
   const tc = () => E.p.comp * 4;
-  const durAtual = () => E.ponto && E.dur > 1 ? E.dur * 1.5 : E.dur;
+  const durAtual = () => E.ponto && E.dur > PASSO_MIN ? E.dur * 1.5 : E.dur;
   const fimNotas = () => Math.max(0, ...E.p.pautas.map(pt => pt.notas.reduce((m, x) => Math.max(m, x.t + x.d), 0)));
   const todasNotas = () => E.p.pautas.flatMap((pt, pi) => pt.notas.map(x => ({ x, pi })));
   const pautaDe = nota => E.p.pautas.findIndex(pt => pt.notas.includes(nota));
@@ -95,8 +103,8 @@ const PARTITURA = (() => {
   /* ---------- regras da pauta ---------- */
   // ordena, faz os acordes terem a mesma duração, corta o que passa da barra ou invade a nota seguinte
   function normaliza(pt) {
-    const T = tc();
     pt.notas = pt.notas.filter(x => x.d > 0 && x.t >= 0 && x.n >= 0 && x.n <= 127);
+    for (const x of pt.notas) x.t = quantiza(x.t);
     pt.notas.sort((a, b) => a.t - b.t || a.n - b.n);
     // tira notas repetidas (mesmo tempo e altura)
     pt.notas = pt.notas.filter((x, i, l) => !(i && l[i - 1].t === x.t && l[i - 1].n === x.n));
@@ -105,13 +113,12 @@ const PARTITURA = (() => {
       const g = grupos[i], prox = grupos[i + 1];
       let d = Math.min(...g.ns.map(x => x.d));
       if (prox) d = Math.min(d, prox.t - g.t);
-      void T; // a nota pode atravessar a barra: no desenho ela vira notas ligadas
-      for (const x of g.ns) x.d = Math.max(1, Math.round(d));
+      for (const x of g.ns) x.d = Math.max(PASSO_MIN, quantiza(d));
     }
   }
   const normalizaTudo = () => E.p.pautas.forEach(normaliza);
   function garanteCompassos(extra) {
-    const T = tc(), precisa = Math.ceil(Math.max(fimNotas(), E.cursor.t + (extra ? 1 : 0)) / T);
+    const T = tc(), precisa = Math.ceil(Math.max(fimNotas(), E.cursor.t + (extra ? PASSO_MIN : 0)) / T);
     E.p.compassos = Math.max(E.p.compassos, precisa, 1);
   }
   // escreve uma nota (ou acorde) por cima do que estiver no caminho, como no MuseScore
@@ -233,7 +240,7 @@ const PARTITURA = (() => {
         const base = BASE[pt.clave], c0 = s.ms[0].c, c1 = s.ms[s.ms.length - 1].c;
         let cima = 2.6 * SP, baixo = 2.6 * SP;
         for (const x of pt.notas) {
-          const c = Math.floor(x.t / T), cf = Math.floor((x.t + x.d - 1) / T); if (cf < c0 || c > c1) continue;
+          const c = Math.floor(x.t / T), cf = Math.floor((x.t + x.d - PASSO_MIN) / T); if (cf < c0 || c > c1) continue;
           const dd = grafia(x.n, x.e, p.armadura).dd, off = (dd - base) * SP / 2; // acima da linha de baixo
           cima = Math.max(cima, off - ALT + 4 * SP); baixo = Math.max(baixo, -off + 4 * SP);
         }
@@ -362,10 +369,10 @@ const PARTITURA = (() => {
     for (const m of s.ms) for (const r of E.lay.med[m.c].pausas[pi]) {
       if (r.inteira) { gl(g, m.x0 + m.larg / 2 - CAB / 2, y0 + SP, G.pInt, 'g pausa'); continue; }
       const f = baseFig(r.d), x = xDe(r.t);
-      gl(g, x, y0 + (f === 16 ? SP : 2 * SP), { 16: G.pInt, 8: G.pMin, 4: G.pSem, 2: G.pCol, 1: G.pSemi }[f], 'g pausa');
+      gl(g, x, y0 + (f === 16 ? SP : 2 * SP), pausas[f], 'g pausa');
       if (pontuada(r.d)) gl(g, x + 1.5 * SP, y0 + 1.5 * SP, G.ponto, 'g pausa');
     }
-    // colcheias e semicolcheias ligadas por barra dentro de cada tempo
+    // figuras curtas ligadas por barras dentro de cada tempo
     const barras = []; let atual = null;
     for (const gr of grupos) {
       const f = baseFig(gr.d), tempo = Math.floor(gr.t / 4);
@@ -403,9 +410,9 @@ const PARTITURA = (() => {
       if (!dir) continue;
       const yTop = Math.min(...ys), yBot = Math.max(...ys), xh = dir === 'cima' ? xBase + CAB - 0.6 : xBase + 0.6;
       if (barra) { gr.haste = { xh, yTop, yBot, dir }; continue; }
-      const comp = 3.5 * SP, y1 = dir === 'cima' ? yBot : yTop, y2 = dir === 'cima' ? Math.min(yTop - comp, y0 + 2 * SP) : Math.max(yBot + comp, y0 + 2 * SP);
+      const comp = 3.5 * SP + extrasHaste(fig), y1 = dir === 'cima' ? yBot : yTop, y2 = dir === 'cima' ? Math.min(yTop - comp, y0 + 2 * SP) : Math.max(yBot + comp, y0 + 2 * SP);
       el('line', { x1: xh, x2: xh, y1, y2, class: 'haste' }, g);
-      if (fig <= 2) gl(g, xh - 0.5, y2, fig === 2 ? (dir === 'cima' ? G.b8c : G.b8b) : (dir === 'cima' ? G.b16c : G.b16b), 'g');
+      if (fig <= 2) gl(g, xh - 0.5, y2, bandeiras[fig][dir === 'cima' ? 0 : 1], 'g');
     }
     // barras de colcheia
     for (const b of barras) {
@@ -417,19 +424,28 @@ const PARTITURA = (() => {
       const yEm = x => ya + (xb > xa ? (x - xa) / (xb - xa) : 0) * (yb - ya);
       // nenhuma haste curta demais
       let ajuste = 0;
-      for (const h of hs) { const y = yEm(h.xh), ponta = cima ? h.yTop : h.yBot, folga = cima ? ponta - y : y - ponta; if (folga < 2.5 * SP) ajuste = Math.max(ajuste, 2.5 * SP - folga); }
+      hs.forEach((h, i) => {
+        const y = yEm(h.xh), folga = cima ? h.yTop - y : y - h.yBot;
+        ajuste = Math.max(ajuste, 2.5 * SP + extrasHaste(baseFig(b.gs[i].d)) - folga);
+      });
       ya += cima ? -ajuste : ajuste; yb += cima ? -ajuste : ajuste;
       for (const h of hs) el('line', { x1: h.xh, x2: h.xh, y1: cima ? h.yBot : h.yTop, y2: yEm(h.xh), class: 'haste' }, g);
       const esp = 0.5 * SP, lado = cima ? 1 : -1;
       const viga = (x1, x2, nivel) => { const off = nivel * 0.8 * SP * lado; el('path', { d: `M${x1},${yEm(x1) + off} L${x2},${yEm(x2) + off} L${x2},${yEm(x2) + off + esp * lado} L${x1},${yEm(x1) + off + esp * lado} Z`, class: 'viga' }, g); };
       viga(xa, xb, 0);
-      // segunda barra pras semicolcheias
-      b.gs.forEach((gr, i) => {
-        if (baseFig(gr.d) !== 1) return;
-        const prox = b.gs[i + 1], ant = b.gs[i - 1], h = hs[i];
-        if (prox && baseFig(prox.d) === 1) viga(h.xh, hs[i + 1].xh, 1);
-        else if (!(ant && baseFig(ant.d) === 1)) viga(prox ? h.xh : h.xh - SP, prox ? h.xh + SP : h.xh, 1);
-      });
+      for (let nivel = 1; nivel <= 3; nivel++) {
+        const limite = 2 / 2 ** nivel;
+        b.gs.forEach((gr, i) => {
+          if (baseFig(gr.d) > limite) return;
+          const prox = b.gs[i + 1], ant = b.gs[i - 1], h = hs[i];
+          if (prox && baseFig(prox.d) <= limite) viga(h.xh, hs[i + 1].xh, nivel);
+          else if (!(ant && baseFig(ant.d) <= limite)) {
+            const lado = prox ? 1 : -1, vizinho = hs[i + lado];
+            const ponta = h.xh + lado * Math.min(SP, Math.abs(vizinho.xh - h.xh) / 2);
+            viga(Math.min(h.xh, ponta), Math.max(h.xh, ponta), nivel);
+          }
+        });
+      }
     }
     // ligaduras de valor: do pedaço até o seguinte da mesma nota (curva do lado oposto à haste)
     const curva = (x1, x2, y, baixo, cls) => {
@@ -529,13 +545,16 @@ const PARTITURA = (() => {
     if (a.tipo === 'move') {
       // mede no desenho de quando começou a arrastar (senão a folha "foge" enquanto a nota anda)
       const agora = E.lay; E.lay = a.lay;
-      const b = alvo(p), tNovo0 = b ? tDe(p.x - a.dx, b.s, Math.min(baseFig(durAtual()), 2), 0) : 0;
+      const ref = a.orig.find(o => o.x === a.ref) || a.orig[0];
+      const grade = Math.min(baseFig(durAtual()), baseFig(ref.x.d), 2);
+      const b = alvo(p);
+      const tNovo0 = b && Math.abs(p.x - a.p0.x) >= 6
+        ? tDe(p.x - a.dx, b.s, grade, 0)
+        : ref.t;
       E.lay = agora;
       if (!b || !a.a0) return;
-      const passos = Math.round((a.p0.y - p.y) / (SP / 2)), grade = Math.min(baseFig(durAtual()), 2);
-      // a cabeça da nota segue o ponteiro: o tempo novo é onde a cabeça está agora
-      const refO = a.orig.find(o => o.x === a.ref) || a.orig[0], ref = refO;
-      const dtG = tNovo0 - refO.t; void grade;
+      const passos = Math.round((a.p0.y - p.y) / (SP / 2));
+      const dtG = tNovo0 - ref.t;
       if (!a.mexeu && Math.abs(passos) < 1 && Math.abs(p.x - a.p0.x) < 6) return;
       if (!a.mexeu) { guarda(); a.mexeu = true; }
       const minT = Math.min(...a.orig.map(o => o.t)), arm = alteraArmadura(E.p.armadura || 0);
@@ -603,6 +622,16 @@ const PARTITURA = (() => {
       }
     });
     const x = [...E.sel][0]; if (x) soa(E.p.pautas[pautaDe(x)].inst, x.n, x.d);
+  }
+  function escolheFigura(d) {
+    E.dur = d;
+    if (d === PASSO_MIN) E.ponto = false;
+    renderBarra(); mudaDuracao(); desenhaFantasma();
+  }
+  function alternaPonto() {
+    if (E.dur === PASSO_MIN) return;
+    E.ponto = !E.ponto;
+    renderBarra(); mudaDuracao();
   }
   function mudaDuracao() {
     if (!E.sel.size || E.modo !== 'sel') return; // escrevendo, a figura vale pra próxima nota
@@ -691,8 +720,7 @@ const PARTITURA = (() => {
     if (E.tocando) return parar();
     ctx.antesDeTocar && ctx.antesDeTocar();
     const { motor, A } = ctx, spt = 60 / E.p.bpm / 4, T = tc(), minha = ++geracao;
-    let ini = deOnde != null ? deOnde : E.sel.size ? Math.min(...[...E.sel].map(x => x.t)) : E.cursor.t > 0 && E.cursor.t < fimNotas() ? Math.floor(E.cursor.t / T) * T : 0;
-    ini = Math.floor(ini);
+    const ini = deOnde != null ? deOnde : E.sel.size ? Math.min(...[...E.sel].map(x => x.t)) : E.cursor.t > 0 && E.cursor.t < fimNotas() ? Math.floor(E.cursor.t / T) * T : 0;
     E.tocando = { pendente: true }; renderBarra(); ctx.aoMudarTocando && ctx.aoMudarTocando();
     Promise.all(E.p.pautas.map(pt => OV.carregaInst(A, pt.inst))).then(() => {
       if (minha !== geracao || !E.tocando) return;
@@ -766,7 +794,7 @@ const PARTITURA = (() => {
     for (const [inst, xs] of porInst) {
       const pt = { inst, clave: claveDe(inst), mudo: false, notas: [] };
       for (const x of xs) {
-        const t = Math.max(0, Math.round(x.t / spt)), d = Math.max(1, Math.round(x.dur / spt));
+        const t = Math.max(0, quantiza(x.t / spt)), d = Math.max(PASSO_MIN, quantiza(x.dur / spt));
         pt.notas.push({ t, d, n: x.n });
       }
       if (pt.notas.length) pt.clave = pt.notas.reduce((s, x) => s + x.n, 0) / pt.notas.length < 58 ? 'fa' : 'sol';
@@ -845,7 +873,7 @@ const PARTITURA = (() => {
             const d = +txt(el, 'divisions'); if (d) div = d;
             const fifths = txt(el, 'key > fifths'); if (fifths !== '' && armDef == null) armDef = Math.max(-7, Math.min(7, +fifths));
             const bt = +txt(el, 'time > beats'), bty = +txt(el, 'time > beat-type');
-            if (bt && bty && compDef == null) { compDef = bt * 4 / bty; T = Math.round(compDef * 4); }
+            if (bt && bty && compDef == null) { compDef = bt * 4 / bty; T = quantiza(compDef * 4); }
             const ch = el.querySelector('transpose'); if (ch) transp = (+txt(ch, 'chromatic') || 0) + 12 * (+txt(ch, 'octave-change') || 0);
             for (const cl of el.querySelectorAll('clef')) { const st = +cl.getAttribute('number') || 1, sg = txt(cl, 'sign'); if (sg === 'G' || sg === 'F') { const pp = pautaDe(st); if (!pp.clave) pp.clave = sg === 'G' ? 'sol' : 'fa'; } }
           } else if (el.nodeName === 'backup') pos -= +txt(el, 'duration') || 0;
@@ -872,9 +900,9 @@ const PARTITURA = (() => {
         const desloc = mi === 0 && med.getAttribute('implicit') === 'yes' && maxPos < Tdiv ? Tdiv - maxPos : 0;
         const base = mi * (T || 16);
         for (const x of notasDoComp) {
-          const t = base + Math.round((x.ini + desloc) / div * 4), d = Math.max(1, Math.round(x.dur / div * 4)), chave = x.st + ':' + x.n;
+          const t = base + quantiza((x.ini + desloc) / div * 4), d = Math.max(PASSO_MIN, quantiza(x.dur / div * 4)), chave = x.st + ':' + x.n;
           const ab = abertas.get(chave);
-          if (x.ties.includes('stop') && ab && ab.t + ab.d >= t - 1) { ab.d = t + d - ab.t; if (!x.ties.includes('start')) abertas.delete(chave); continue; }
+          if (x.ties.includes('stop') && ab && ab.t + ab.d >= t - PASSO_MIN) { ab.d = t + d - ab.t; if (!x.ties.includes('start')) abertas.delete(chave); continue; }
           const nota = { t, d, n: Math.max(0, Math.min(127, x.n)), v: x.voz }; if (x.alter) nota.e = x.alter > 0 ? 1 : -1;
           x.pp.notas.push(nota);
           if (x.ties.includes('start')) abertas.set(chave, nota); else abertas.delete(chave);
@@ -900,7 +928,7 @@ const PARTITURA = (() => {
     if (!p.pautas.length) throw new Error('Não achei nenhuma nota com altura nessa partitura (só percussão?).');
     p.comp = compDef || 4; p.armadura = armDef || 0; p.bpm = Math.round(Math.max(20, Math.min(300, bpm || 100)));
     const old = E.p; E.p = p; p.pautas.forEach(pt => normaliza(pt)); E.p = old;
-    const Tt = Math.round(p.comp * 4);
+    const Tt = quantiza(p.comp * 4);
     p.compassos = Math.max(4, Math.ceil(Math.max(...p.pautas.map(pt => pt.notas.reduce((m, x) => Math.max(m, x.t + x.d), 0))) / Tt));
     return p;
   }
@@ -914,11 +942,11 @@ const PARTITURA = (() => {
       const old = E.p; E.p = p;
       for (let c = 0; c < p.compassos; c++) {
         const ini = c * T, fim = ini + T, ac = acidentesDe(pt, c); let m = `<measure number="${c + 1}">`;
-        if (c === 0) m += `<attributes><divisions>4</divisions><key><fifths>${k}</fifths></key><time><beats>${p.comp}</beats><beat-type>4</beat-type></time><clef><sign>${pt.clave === 'sol' ? 'G' : 'F'}</sign><line>${pt.clave === 'sol' ? 2 : 4}</line></clef></attributes>${pi === 0 ? `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${p.bpm}</per-minute></metronome></direction-type><sound tempo="${p.bpm}"/></direction>` : ''}`;
+        if (c === 0) m += `<attributes><divisions>${DIVISOES_XML}</divisions><key><fifths>${k}</fifths></key><time><beats>${p.comp}</beats><beat-type>4</beat-type></time><clef><sign>${pt.clave === 'sol' ? 'G' : 'F'}</sign><line>${pt.clave === 'sol' ? 2 : 4}</line></clef></attributes>${pi === 0 ? `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${p.bpm}</per-minute></metronome></direction-type><sound tempo="${p.bpm}"/></direction>` : ''}`;
         const grupos = new Map();
         for (const x of pt.notas) { if (x.t >= fim || x.t + x.d <= ini) continue; for (const pq of pedacos(x)) if (pq.t >= ini && pq.t < fim) { if (!grupos.has(pq.t)) grupos.set(pq.t, []); grupos.get(pq.t).push(pq); } }
         let q = ini;
-        const pausa = (a, b) => { for (const v of figuras(b - a)) m += `<note><rest/><duration>${v}</duration><type>${NOMES_FIG[baseFig(v)]}</type>${pontuada(v) ? '<dot/>' : ''}</note>`; };
+        const pausa = (a, b) => { for (const v of figuras(b - a)) m += `<note><rest/><duration>${v / PASSO_MIN}</duration><type>${NOMES_FIG[baseFig(v)]}</type>${pontuada(v) ? '<dot/>' : ''}</note>`; };
         for (const t of [...grupos.keys()].sort((a, b) => a - b)) {
           if (t < q) continue; if (t > q) pausa(q, t);
           const ps = grupos.get(t).sort((a, b) => a.x.n - b.x.n), v = Math.min(...ps.map(pq => pq.d));
@@ -926,7 +954,7 @@ const PARTITURA = (() => {
             const x = pq.x, g = grafia(x.n, x.e, k), a = pq.primeiro ? ac.get(x) : null;
             const tie = (pq.primeiro ? '' : '<tie type="stop"/>') + (pq.ultimo ? '' : '<tie type="start"/>');
             const tied = (pq.primeiro ? '' : '<tied type="stop"/>') + (pq.ultimo ? '' : '<tied type="start"/>');
-            m += `<note>${i ? '<chord/>' : ''}<pitch><step>${LETRAS[g.letra]}</step>${g.alt ? `<alter>${g.alt}</alter>` : ''}<octave>${Math.floor(g.dd / 7)}</octave></pitch><duration>${v}</duration>${tie}<type>${NOMES_FIG[baseFig(v)]}</type>${pontuada(v) ? '<dot/>' : ''}${a ? `<accidental>${a === G.sust ? 'sharp' : a === G.bemol ? 'flat' : 'natural'}</accidental>` : ''}${tied ? `<notations>${tied}</notations>` : ''}</note>`;
+            m += `<note>${i ? '<chord/>' : ''}<pitch><step>${LETRAS[g.letra]}</step>${g.alt ? `<alter>${g.alt}</alter>` : ''}<octave>${Math.floor(g.dd / 7)}</octave></pitch><duration>${v / PASSO_MIN}</duration>${tie}<type>${NOMES_FIG[baseFig(v)]}</type>${pontuada(v) ? '<dot/>' : ''}${a ? `<accidental>${a === G.sust ? 'sharp' : a === G.bemol ? 'flat' : 'natural'}</accidental>` : ''}${tied ? `<notations>${tied}</notations>` : ''}</note>`;
           });
           q = t + v;
         }
@@ -941,7 +969,7 @@ const PARTITURA = (() => {
 
   /* =================== TELA =================== */
   // símbolos de nota completos (com haste e bandeira) pros botões da barra
-  const MET = { 16: '\uECA2', 8: '\uECA3', 4: '\uECA5', 2: '\uECA7', 1: '\uECA9' };
+  const MET = { 16: '\uECA2', 8: '\uECA3', 4: '\uECA5', 2: '\uECA7', 1: '\uECA9', 0.5: '\uECAB', 0.25: '\uECAD' };
   const glifo = (c, y) => `<svg class="glifo" viewBox="0 0 24 32" aria-hidden="true"><text x="12" y="${y}" text-anchor="middle">${c}</text></svg>`;
   const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
   function montar(raiz, opcoes) {
@@ -1000,12 +1028,12 @@ const PARTITURA = (() => {
     const b = ev.target.closest('button'); if (!b || b.disabled) return;
     const d = b.dataset;
     if (d.modo) { E.modo = d.modo; E.fantasma = null; renderBarra(); desenha(); return; }
-    if (d.fig) { E.dur = +d.fig; if (E.dur === 1) E.ponto = false; renderBarra(); mudaDuracao(); desenhaFantasma(); return; }
+    if (d.fig) return escolheFigura(+d.fig);
     if (d.acid !== undefined) { mudaAcidente(+d.acid); return; }
     if (d.acao) { raizEl.querySelector('#pt-menu').hidden = true; return exporta(d.acao); }
     if (d.pauta !== undefined && d.op) return opPauta(+d.pauta, d.op);
     switch (b.id) {
-      case 'pt-ponto': E.ponto = !E.ponto; renderBarra(); mudaDuracao(); return;
+      case 'pt-ponto': return alternaPonto();
       case 'pt-desfaz': return desfaz();
       case 'pt-refaz': return refaz();
       case 'pt-apaga': return apagaSel();
@@ -1037,7 +1065,7 @@ const PARTITURA = (() => {
     const p = E.p;
     if (a === 'xml') return ctx.baixar(new Blob([musicXML(p)], { type: 'application/vnd.recordare.musicxml+xml' }), p.titulo + '.musicxml');
     if (a === 'mid') return ctx.baixar(new Blob([MIDI.escrever(paraNotas(p), { bpm: p.bpm, nome: p.titulo })], { type: 'audio/midi' }), p.titulo + '.mid');
-    if (a === 'estudio') { const ns = paraNotas(p); if (!ns.length) return aviso('A partitura está vazia.'); return ctx.paraEstudio(ns, p.bpm, p.titulo, p.comp); }
+    if (a === 'estudio') { const ns = paraNotas(p); if (!ns.length) return aviso('A partitura está vazia.'); return ctx.paraEstudio(ns, p.bpm, p.titulo, p.comp, PASSO_MIN); }
     if (a === 'tema') {
       const pt = p.pautas[E.cursor.pauta] || p.pautas[0];
       if (pt.notas.length < 2) return aviso('Escreva pelo menos duas notas na pauta escolhida.');
@@ -1096,7 +1124,7 @@ const PARTITURA = (() => {
         <button class="btn largo" id="pt-nova-pauta">${ic('mais')}<span>Adicionar pauta</span></button>
       </section>
       <section class="ins atalhos"><h3>Atalhos</h3><dl>
-        <dt>N / V</dt><dd>escrever / selecionar</dd><dt>A–G</dt><dd>nota pela letra</dd><dt>2–6</dt><dd>semicolcheia a semibreve</dd>
+        <dt>N / V</dt><dd>escrever / selecionar</dd><dt>A–G</dt><dd>nota pela letra</dd><dt>2–6</dt><dd>semicolcheia a semibreve</dd><dt>7 / 8</dt><dd>fusa / semifusa</dd>
         <dt>↑ ↓</dt><dd>meio tom (Ctrl: oitava, Alt: na escala)</dd><dt>← →</dt><dd>anda (com seleção: move)</dd>
         <dt>Ctrl+Z / Y</dt><dd>desfazer / refazer</dd><dt>Ctrl+C / X / V</dt><dd>copiar / cortar / colar</dd><dt>Ctrl+A</dt><dd>tudo</dd><dt>0</dt><dd>pausa</dd><dt>Botão direito</dt><dd>apaga nota · menu do compasso</dd><dt>Espaço</dt><dd>tocar / parar</dd></dl></section>`;
     if (foco) { const f = lado.querySelector(`[data-campo="${foco}"]`); if (f) { f.focus(); if (f.setSelectionRange && f.type !== 'number') f.setSelectionRange(f.value.length, f.value.length); } }
@@ -1105,6 +1133,7 @@ const PARTITURA = (() => {
     const b = raizEl && raizEl.querySelector('#pt-barra'); if (!b || !E.p) return;
     b.querySelectorAll('[data-modo]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.modo === E.modo)));
     b.querySelectorAll('[data-fig]').forEach(x => x.setAttribute('aria-pressed', String(+x.dataset.fig === E.dur)));
+    b.querySelector('#pt-ponto').disabled = E.dur === PASSO_MIN;
     b.querySelector('#pt-ponto').setAttribute('aria-pressed', String(E.ponto));
     b.querySelectorAll('[data-acid]').forEach(x => x.setAttribute('aria-pressed', String(E.acid === +x.dataset.acid)));
     b.querySelector('#pt-desfaz').disabled = !E.hist.length; b.querySelector('#pt-refaz').disabled = !E.fut.length;
@@ -1141,8 +1170,9 @@ const PARTITURA = (() => {
       return false;
     }
     if (ev.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) { transpoe(0, k === 'ArrowUp' ? 1 : -1); return true; }
-    if (/^[2-6]$/.test(k)) { E.dur = { 2: 1, 3: 2, 4: 4, 5: 8, 6: 16 }[k]; if (E.dur === 1) E.ponto = false; renderBarra(); mudaDuracao(); desenhaFantasma(); return true; }
-    if (k === '.') { E.ponto = !E.ponto; renderBarra(); mudaDuracao(); return true; }
+    const figura = FIGS.find(f => f[2] === k);
+    if (figura) { escolheFigura(figura[0]); return true; }
+    if (k === '.') { alternaPonto(); return true; }
     if (k === '+') { mudaAcidente(1); return true; }
     if (k === '-') { mudaAcidente(-1); return true; }
     if (k === '=') { mudaAcidente(0); return true; }

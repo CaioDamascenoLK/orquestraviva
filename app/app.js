@@ -670,7 +670,7 @@
     motor, A, toast, baixar, tecladoPC: () => S.av.pc && S.teclado,
     abrirArquivo: () => { $('#arq-midi').value = ''; $('#arq-midi').click(); },
     virarMusica: (notas, bpm, titulo) => temaParaMusica(notas, bpm, titulo),
-    paraEstudio: (notas, bpm, nome, comp) => abrirEstudio(ESTUDIO.deNotas(notas, { bpm, nome, comp })),
+    paraEstudio: (notas, bpm, nome, comp, passoMin) => abrirEstudio(ESTUDIO.deNotas(notas, { bpm, nome, comp, passoMin })),
     antesDeTocar: () => { paraTudo(); ESTUDIO.parar(); renderTudo(); },
     aoMudarTocando: () => renderTopo(),
     salvar: p => { const i = S.partituras.findIndex(x => x.id === p.id), c = JSON.parse(JSON.stringify(p)); if (i >= 0) S.partituras[i] = c; else S.partituras.unshift(c); if (!LS.set('ov.partituras', S.partituras)) toast('Sem espaço pra guardar mais partituras.', true); renderTopo(); }
