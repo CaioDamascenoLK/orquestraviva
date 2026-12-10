@@ -314,6 +314,12 @@ const OV = (() => {
       corte *= 1 - fundo * 0.38;
       let ult = this.out;
       if (corte < 17500 && a.createBiquadFilter) { const f = a.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.45; f.frequency.value = Math.max(900, corte); this.out.connect(f); ult = f; }
+      if (opc.curva?.length) {
+        const expressao = a.createGain();
+        expressao.gain.setValueAtTime(1, t);
+        for (const [atraso, ganho] of opc.curva) if (atraso > 0) expressao.gain.linearRampToValueAtTime(ganho, t + atraso);
+        ult.connect(expressao); ult = expressao;
+      }
       const pan = PANORAMA[inst];
       if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan + (Math.random() - 0.5) * 0.06)); ult.connect(p); ult = p; }
       ult.connect(dest);
@@ -696,7 +702,7 @@ const OV = (() => {
       let mapa = this.legatos.get(dest); if (!mapa) { mapa = new Map(); this.legatos.set(dest, mapa); }
       const ant = mapa.get(inst), fam = INST[inst][3];
       if (ant && Math.abs(quando - ant.t) < 0.025) ant.acorde = true;
-      else if (ant && !ant.acorde && art === 'sus' && INST[inst][4] && ant.voz.ok && ant.voz.sust && quando > ant.t + 0.08 && quando >= ant.fim - 0.14 && quando <= ant.fim + 0.07 && opc.legato !== false) {
+      else if (ant && !ant.acorde && art === 'sus' && INST[inst][4] && ant.voz.ok && ant.voz.sust && quando > ant.t + (opc.legato === true ? 0.025 : 0.08) && quando >= ant.fim - 0.14 && quando <= ant.fim + (opc.legato === true ? 0.14 : 0.07) && opc.legato !== false) {
         const salto = n - ant.n;
         // portamento só em corda e voz, em saltos de terça a oitava, e nem sempre (músico escolhe onde escorregar)
         const escorrega = (fam === 'cordas' || fam === 'vozes') && Math.abs(salto) >= 3 && Math.abs(salto) <= 12 && Math.random() < (Math.abs(salto) >= 5 ? 0.45 : 0.2);
