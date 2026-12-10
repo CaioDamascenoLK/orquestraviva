@@ -4,6 +4,8 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+const { spawn } = require('child_process');
 const APP = path.join(__dirname, 'app');
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp3': 'audio/mpeg', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2' };
 /* ---------- trilha adaptativa: o jogo manda, a orquestra obedece ----------
@@ -25,7 +27,49 @@ function limpaControle(o) {
   if (o.semente !== undefined && !isNaN(+o.semente)) c.semente = (+o.semente) >>> 0;
   return c;
 }
+/* ---------- ler partitura de PDF/imagem (OMR) com o Audiveris instalado no PC ----------
+   GET /api/omr diz se ele foi achado; POST /api/omr (corpo = o arquivo, cabeçalho x-nome) devolve o .mxl.
+   Só aceita pedidos da própria página (sem CORS), pra nenhum site de fora mandar arquivo pra cá. */
+function achaAudiveris() {
+  const c = [process.env.AUDIVERIS];
+  try { c.push(fs.readFileSync(path.join(os.homedir(), '.orquestraviva-audiveris'), 'utf8').trim()); } catch { }
+  if (process.platform === 'win32') {
+    for (const b of [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')]) if (b) c.push(path.join(b, 'Audiveris', 'Audiveris.exe'), path.join(b, 'Audiveris', 'bin', 'Audiveris.bat'));
+  } else if (process.platform === 'darwin') c.push('/Applications/Audiveris.app/Contents/MacOS/Audiveris');
+  else c.push('/opt/audiveris/bin/Audiveris', '/opt/audiveris/bin/audiveris', '/usr/bin/audiveris', '/app/bin/audiveris');
+  return c.find(x => x && fs.existsSync(x)) || null;
+}
+const mesmaOrigem = req => { const o = req.headers.origin; return !o || o === 'http://' + req.headers.host; };
+function achaMxl(dir) {
+  const out = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, e.name); if (e.isDirectory()) out.push(...achaMxl(f)); else if (/\.(mxl|musicxml|xml)$/i.test(e.name)) out.push(f); }
+  return out.sort();
+}
+async function omr(req, res) {
+  if (!mesmaOrigem(req)) { res.writeHead(403); return res.end(); }
+  const exe = achaAudiveris();
+  if (req.method !== 'POST') return json(res, 200, { instalado: !!exe });
+  if (!exe) return json(res, 400, { ok: false, erro: 'O Audiveris não está instalado.' });
+  const nome = (decodeURIComponent(req.headers['x-nome'] || 'partitura.pdf').replace(/[^\w.\- ]+/g, '_').slice(-80)) || 'partitura.pdf';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-omr-')), arq = path.join(dir, nome), saida = path.join(dir, 'saida');
+  const limpa = () => fs.rm(dir, { recursive: true, force: true }, () => { });
+  try {
+    await new Promise((ok, falha) => { const w = fs.createWriteStream(arq); let n = 0; req.on('data', c => { n += c.length; if (n > 200e6) { req.destroy(); falha(new Error('Arquivo grande demais.')); } }); req.pipe(w); w.on('finish', ok); w.on('error', falha); });
+    const log = await new Promise((ok, falha) => {
+      const bat = /\.bat$/i.test(exe);
+      const p = spawn(bat ? 'cmd.exe' : exe, [...(bat ? ['/c', exe] : []), '-batch', '-export', '-output', saida, '--', arq], { windowsHide: true });
+      let t = ''; p.stdout.on('data', d => t = (t + d).slice(-4000)); p.stderr.on('data', d => t = (t + d).slice(-4000));
+      const fim = setTimeout(() => { p.kill(); falha(new Error('Demorou demais (mais de 15 minutos).')); }, 15 * 60e3);
+      p.on('error', e => { clearTimeout(fim); falha(e); }); p.on('close', () => { clearTimeout(fim); ok(t); });
+    });
+    const achados = fs.existsSync(saida) ? achaMxl(saida) : [];
+    if (!achados.length) { limpa(); return json(res, 422, { ok: false, erro: 'O Audiveris não conseguiu ler nenhuma pauta nesse arquivo.', log: log.slice(-800) }); }
+    const buf = fs.readFileSync(achados[0]); limpa();
+    res.writeHead(200, { 'content-type': 'application/vnd.recordare.musicxml', 'x-partes': String(achados.length), 'cache-control': 'no-store' }); res.end(buf);
+  } catch (e) { limpa(); json(res, 500, { ok: false, erro: e.message }); }
+}
 async function api(req, res, rel, url) {
+  if (rel === '/api/omr') return omr(req, res);
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
   if (rel === '/api/eventos') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', ...CORS });

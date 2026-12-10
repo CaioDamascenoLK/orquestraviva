@@ -1185,7 +1185,7 @@ const PARTITURA = (() => {
         <span class="sep"></span>
         <div class="grupo zoom"><button class="ico" id="pt-menos" title="Diminuir (Ctrl -)">${ic('menos')}</button><span id="pt-zoom">100%</span><button class="ico" id="pt-mais" title="Aumentar (Ctrl +)">${ic('mais')}</button></div>
         <div class="dir">
-          <button class="btn" id="pt-abrir" title="Abrir MusicXML (.musicxml, .xml, .mxl) ou MIDI">${ic('pasta')}<span>Abrir</span></button>
+          <button class="btn" id="pt-abrir" title="Abrir MusicXML, MIDI ou partitura em PDF">${ic('pasta')}<span>Abrir</span></button>
           <button class="btn" id="pt-tocar">${ic('play')}<span>Tocar</span></button>
           <div class="menu-btn"><button class="btn" id="pt-mais-acoes">${ic('exportar')}<span>Exportar</span>${ic('seta')}</button>
             <div class="menu" id="pt-menu" hidden><button data-acao="xml">MusicXML (MuseScore, Finale, Sibelius)</button><button data-acao="mid">Arquivo MIDI</button><hr><button data-acao="estudio">Abrir no estúdio</button><button data-acao="tema">Desenvolver a pauta escolhida como tema</button></div></div>

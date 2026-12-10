@@ -289,19 +289,39 @@
     }
   }
   const ehXml = f => /\.(musicxml|mxl|xml)$/i.test(f.name), ehMidi = f => /\.midi?$/i.test(f.name);
-  async function abrirArquivos(files) {
-    const xmls = files.filter(ehXml), mids = files.filter(ehMidi);
-    for (const f of xmls) {
-      try {
-        const p = await PARTITURA.deMusicXML(await f.arrayBuffer(), f.name);
-        S.partituras.unshift(JSON.parse(JSON.stringify(p))); if (!LS.set('ov.partituras', S.partituras)) toast('Abri, mas não coube pra guardar na biblioteca.', true);
-        abrirPartitura(p);
-        const n = p.pautas.reduce((s, pt) => s + pt.notas.length, 0);
-        toast(`"${p.titulo}": ${p.pautas.length} ${p.pautas.length > 1 ? 'pautas' : 'pauta'}, ${p.compassos} compassos, ${n} notas.`);
-      } catch (e) { toast('Não consegui abrir "' + f.name + '": ' + e.message, true); }
+  const ehImg = f => /\.(pdf|png|jpe?g|tiff?)$/i.test(f.name);
+  async function abreXml(dados, nome) {
+    try {
+      const p = await PARTITURA.deMusicXML(await dados(), nome);
+      S.partituras.unshift(JSON.parse(JSON.stringify(p))); if (!LS.set('ov.partituras', S.partituras)) toast('Abri, mas não coube pra guardar na biblioteca.', true);
+      abrirPartitura(p);
+      const n = p.pautas.reduce((s, pt) => s + pt.notas.length, 0);
+      toast(`"${p.titulo}": ${p.pautas.length} ${p.pautas.length > 1 ? 'pautas' : 'pauta'}, ${p.compassos} compassos, ${n} notas.`);
+    } catch (e) { toast('Não consegui abrir "' + nome + '": ' + e.message, true); }
+  }
+  // PDF ou foto de partitura: o Audiveris (instalado no PC) lê e devolve MusicXML
+  async function lerImagem(f) {
+    const st = await fetch('/api/omr').then(r => r.json()).catch(() => null);
+    if (!st) return toast('Ler partitura de PDF só funciona no app do PC.', true);
+    if (!st.instalado) {
+      if (confirm('Pra ler partitura em PDF eu uso o Audiveris, um programa gratuito. Ele ainda não está no seu PC.\n\nAbrir a página de download? (Instale com as opções padrão e tente de novo.)')) window.open('https://github.com/Audiveris/audiveris/releases/latest');
+      return;
     }
+    toast('Lendo "' + f.name + '"... uma página leva uns 30 segundos, um livro pode levar minutos.');
+    try {
+      const r = await fetch('/api/omr', { method: 'POST', headers: { 'x-nome': encodeURIComponent(f.name) }, body: f });
+      if (!r.ok) { const e = await r.json().catch(() => ({})); return toast('Não consegui ler "' + f.name + '": ' + (e.erro || 'erro ' + r.status), true); }
+      const partes = +r.headers.get('x-partes') || 1, buf = await r.arrayBuffer();
+      await abreXml(() => buf, f.name.replace(/\.[^.]+$/, ''));
+      toast((partes > 1 ? `Abri o 1º de ${partes} movimentos. ` : '') + 'A leitura automática erra às vezes: confira e corrija na partitura.');
+    } catch (e) { toast('Não consegui ler "' + f.name + '": ' + e.message, true); }
+  }
+  async function abrirArquivos(files) {
+    const xmls = files.filter(ehXml), mids = files.filter(ehMidi), imgs = files.filter(ehImg);
+    for (const f of xmls) await abreXml(() => f.arrayBuffer(), f.name);
+    for (const f of imgs) await lerImagem(f);
     if (mids.length) await abrirMidis(mids);
-    if (!xmls.length && !mids.length && files.length) toast('Eu abro arquivos MIDI (.mid) e MusicXML (.musicxml, .xml, .mxl).', true);
+    if (!xmls.length && !mids.length && !imgs.length && files.length) toast('Eu abro MIDI (.mid), MusicXML (.musicxml, .xml, .mxl) e partitura em PDF ou imagem.', true);
   }
   async function guardaPecas(f, peca) {
     try {
@@ -639,7 +659,7 @@
   const pecaParaPartitura = pc => { const mud = pc.mudos || new Set(); return PARTITURA.deNotas(pc.notas.filter(x => !x.inst.startsWith('bateria:') && !mud.has(x.inst)).map(x => ({ ...x, inst: (pc.troca && pc.troca[x.inst]) || x.inst })), { bpm: pc.bpm, titulo: pc.nome }); };
   $('#arq-midi').addEventListener('change', e => abrirArquivos([...e.target.files]));
   document.addEventListener('dragover', e => e.preventDefault());
-  document.addEventListener('drop', e => { e.preventDefault(); const fs = [...e.dataTransfer.files].filter(f => ehMidi(f) || ehXml(f)); if (fs.length) abrirArquivos(fs); });
+  document.addEventListener('drop', e => { e.preventDefault(); const fs = [...e.dataTransfer.files].filter(f => ehMidi(f) || ehXml(f) || ehImg(f)); if (fs.length) abrirArquivos(fs); });
   $('#busca').addEventListener('input', e => { S.busca = e.target.value; renderBiblioteca(); });
   $('#humor').addEventListener('change', e => { S.humor = e.target.value; LS.set('ov.humor', S.humor); });
   document.addEventListener('change', e => {
