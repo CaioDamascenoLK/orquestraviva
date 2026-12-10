@@ -290,14 +290,16 @@
   }
   const ehXml = f => /\.(musicxml|mxl|xml)$/i.test(f.name), ehMidi = f => /\.midi?$/i.test(f.name);
   const ehImg = f => /\.(pdf|png|jpe?g|tiff?)$/i.test(f.name);
+  function guardaPartituraImportada(p) {
+    S.partituras.unshift(JSON.parse(JSON.stringify(p)));
+    if (!LS.set('ov.partituras', S.partituras)) toast('Abri, mas não coube pra guardar na biblioteca.', true);
+    abrirPartitura(p);
+    const n = p.pautas.reduce((s, pt) => s + pt.notas.length, 0);
+    toast(`"${p.titulo}": ${p.pautas.length} ${p.pautas.length > 1 ? 'pautas' : 'pauta'}, ${p.compassos} compassos, ${n} notas.`);
+  }
   async function abreXml(dados, nome) {
-    try {
-      const p = await PARTITURA.deMusicXML(await dados(), nome);
-      S.partituras.unshift(JSON.parse(JSON.stringify(p))); if (!LS.set('ov.partituras', S.partituras)) toast('Abri, mas não coube pra guardar na biblioteca.', true);
-      abrirPartitura(p);
-      const n = p.pautas.reduce((s, pt) => s + pt.notas.length, 0);
-      toast(`"${p.titulo}": ${p.pautas.length} ${p.pautas.length > 1 ? 'pautas' : 'pauta'}, ${p.compassos} compassos, ${n} notas.`);
-    } catch (e) { toast('Não consegui abrir "' + nome + '": ' + e.message, true); }
+    try { guardaPartituraImportada(await PARTITURA.deMusicXML(await dados(), nome)); }
+    catch (e) { toast('Não consegui abrir "' + nome + '": ' + e.message, true); }
   }
   // PDF ou foto de partitura: o Audiveris (instalado no PC) lê e devolve MusicXML
   async function lerImagem(f) {
@@ -318,19 +320,21 @@
   }
   const ehMscz = f => /\.msc[zx]$/i.test(f.name);
   async function lerMuseScore(f) {
-    const st = await fetch('/api/musescore').then(r => r.json()).catch(() => null);
-    if (!st) return toast('Abrir arquivo do MuseScore só funciona no app do PC.', true);
-    if (!st.instalado) {
-      if (confirm('Pra abrir arquivo do MuseScore (.mscz/.mscx) eu uso o próprio MuseScore, que é gratuito, e ele não está no seu PC.\n\nAbrir a página de download? (Ou, no MuseScore, use Arquivo > Exportar > MusicXML e abra aqui.)')) window.open('https://musescore.org/download');
-      return;
+    let p;
+    try { p = await PARTITURA.deMuseScore(await f.arrayBuffer(), f.name); }
+    catch (erroImportador) {
+      try {
+        const status = await fetch('/api/musescore');
+        const st = status.ok && await status.json();
+        if (st.instalado) {
+          toast('Convertendo "' + f.name + '" com o MuseScore...');
+          const r = await fetch('/api/musescore', { method: 'POST', headers: { 'x-nome': encodeURIComponent(f.name) }, body: f });
+          if (r.ok) p = await PARTITURA.deMusicXML(await r.arrayBuffer(), f.name.replace(/\.[^.]+$/, ''));
+        }
+      } catch { /* o erro do importador direto explica o que aconteceu com o arquivo */ }
+      if (!p) return toast('Não consegui abrir "' + f.name + '": ' + erroImportador.message, true);
     }
-    toast('Convertendo "' + f.name + '" com o MuseScore...');
-    try {
-      const r = await fetch('/api/musescore', { method: 'POST', headers: { 'x-nome': encodeURIComponent(f.name) }, body: f });
-      if (!r.ok) { const e = await r.json().catch(() => ({})); return toast('Não consegui abrir "' + f.name + '": ' + (e.erro || 'erro ' + r.status), true); }
-      const buf = await r.arrayBuffer();
-      await abreXml(() => buf, f.name.replace(/\.[^.]+$/, ''));
-    } catch (e) { toast('Não consegui abrir "' + f.name + '": ' + e.message, true); }
+    guardaPartituraImportada(p);
   }
   async function abrirArquivos(files) {
     const xmls = files.filter(ehXml), mids = files.filter(ehMidi), imgs = files.filter(ehImg), mss = files.filter(ehMscz);
@@ -338,7 +342,7 @@
     for (const f of imgs) await lerImagem(f);
     for (const f of mss) await lerMuseScore(f);
     if (mids.length) await abrirMidis(mids);
-    if (!xmls.length && !mids.length && !imgs.length && !mss.length && files.length) toast('Eu abro MIDI, MusicXML, MuseScore (.mscz) e partitura em PDF ou imagem.', true);
+    if (!xmls.length && !mids.length && !imgs.length && !mss.length && files.length) toast('Eu abro MIDI, MusicXML, MuseScore (.mscz/.mscx) e partitura em PDF ou imagem.', true);
   }
   async function guardaPecas(f, peca) {
     try {

@@ -869,11 +869,11 @@ const PARTITURA = (() => {
     return p;
   }
   /* ---------- abrir MusicXML (.musicxml, .xml e .mxl compactado: MuseScore, Sibelius, Finale, Dorico) ---------- */
-  // .mxl é um zip: acha o arquivo principal (META-INF/container.xml diz qual) e descompacta com o próprio navegador
-  async function deMxl(buf) {
+  // MusicXML e MuseScore compactados guardam a partitura dentro de um ZIP.
+  async function lePartituraZip(buf, formato) {
     const u = new Uint8Array(buf), dv = new DataView(buf);
     let fimDir = -1; for (let i = u.length - 22; i >= Math.max(0, u.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { fimDir = i; break; }
-    if (fimDir < 0) throw new Error('Esse .mxl não parece um arquivo compactado válido.');
+    if (fimDir < 0) throw new Error('Esse arquivo de partitura compactado é inválido.');
     const n = dv.getUint16(fimDir + 10, true); let p = dv.getUint32(fimDir + 16, true);
     const ents = new Map();
     for (let i = 0; i < n; i++) {
@@ -884,13 +884,16 @@ const PARTITURA = (() => {
       const e = ents.get(nome); if (!e) return null;
       const ini = e.loc + 30 + dv.getUint16(e.loc + 26, true) + dv.getUint16(e.loc + 28, true), dados = u.subarray(ini, ini + e.tam);
       if (e.met === 0) return new TextDecoder().decode(dados);
-      if (e.met !== 8 || typeof DecompressionStream === 'undefined') throw new Error('Não consigo descompactar esse .mxl aqui.');
+      if (e.met !== 8 || typeof DecompressionStream === 'undefined') throw new Error('Não consigo descompactar esse arquivo de partitura aqui.');
       return await new Response(new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
     };
     const cont = await le('META-INF/container.xml');
-    let alvo = cont && (cont.match(/full-path="([^"]+)"/) || [])[1];
-    if (!alvo || !ents.has(alvo)) alvo = [...ents.keys()].find(k => /\.(musicxml|xml)$/i.test(k) && !k.startsWith('META-INF'));
-    if (!alvo) throw new Error('Não achei a partitura dentro desse .mxl.');
+    const arquivos = [...ents.keys()];
+    const aceita = formato === 'mscz' ? k => /\.mscx$/i.test(k) : k => /\.(musicxml|xml)$/i.test(k) && !/^META-INF\//i.test(k);
+    const raizes = cont ? [...new DOMParser().parseFromString(cont, 'application/xml').getElementsByTagNameNS('*', 'rootfile')] : [];
+    const indicada = raizes.map(r => r.getAttribute('full-path')).find(k => k && aceita(k) && ents.has(k));
+    const alvo = indicada || arquivos.find(k => aceita(k) && (formato !== 'mscz' || !k.includes('/')));
+    if (!alvo) throw new Error('Não achei a partitura dentro desse .' + formato + '.');
     return le(alvo);
   }
   const NOME_INST = [
@@ -946,7 +949,7 @@ const PARTITURA = (() => {
   }
 
   async function deMusicXML(entrada, nomeArq = 'Partitura') {
-    const texto = typeof entrada === 'string' ? entrada : (new Uint8Array(entrada.slice(0, 2))[0] === 0x50 ? await deMxl(entrada) : new TextDecoder().decode(entrada));
+    const texto = typeof entrada === 'string' ? entrada : (new Uint8Array(entrada.slice(0, 2))[0] === 0x50 ? await lePartituraZip(entrada, 'mxl') : new TextDecoder().decode(entrada));
     const doc = new DOMParser().parseFromString(texto, 'application/xml');
     if (doc.querySelector('parsererror')) throw new Error('Esse arquivo não é um MusicXML válido.');
     const raiz = doc.documentElement;
@@ -958,13 +961,13 @@ const PARTITURA = (() => {
     p.autor = txt(raiz, 'identification > creator[type="composer"]'); p.pautas = [];
     const info = new Map();
     for (const sp of raiz.querySelectorAll('part-list > score-part')) info.set(sp.getAttribute('id'), { nome: txt(sp, 'part-name') + ' ' + txt(sp, 'instrument-name'), prog: +txt(sp, 'midi-program') || 0 });
+    const pautasImportadas = [];
     let compDef = null, armDef = null, bpm = null, T = null;
     for (const parte of raiz.querySelectorAll(':scope > part')) {
       const inf = info.get(parte.getAttribute('id')) || { nome: '', prog: 0 }, inst = instDe(inf.nome, inf.prog);
       const pautas = new Map(); // staff -> { notas, clave }
       const pautaDe = st => { if (!pautas.has(st)) pautas.set(st, { notas: [], clave: null, direcoes: [] }); return pautas.get(st); };
       let div = 1, transp = 0;
-      const abertas = new Map();
       [...parte.children].filter(c => c.nodeName === 'measure').forEach((med, mi) => {
         let pos = 0, maxPos = 0, ultIni = 0;
         const notasDoComp = [], direcoes = [], gracas = new Map();
@@ -1029,46 +1032,221 @@ const PARTITURA = (() => {
         const base = mi * (T || 16);
         for (const d of direcoes) d.pp.direcoes.push({ t: base + quantiza((d.pos + desloc) / div * 4), tipo: d.tipo, numero: d.numero });
         for (const x of notasDoComp) {
-          const t = base + quantiza((x.ini + desloc) / div * 4), d = Math.max(PASSO_MIN, quantiza(x.dur / div * 4)), chave = x.st + ':' + x.voz + ':' + x.n;
-          const ab = abertas.get(chave);
-          if (x.ties.includes('stop') && ab && ab.t + ab.d >= t - PASSO_MIN) {
-            ab.d = t + d - ab.t;
-            if (Object.keys(x.marcas).length) ab.marcas = { ...ab.marcas, ...x.marcas };
-            if (x.slurs.length) ab.slurs = [...(ab.slurs || []), ...x.slurs];
-            if (!x.ties.includes('start')) abertas.delete(chave);
-            continue;
-          }
-          const nota = { t, d, n: Math.max(0, Math.min(127, x.n)), v: x.voz }; if (x.alter) nota.e = x.alter > 0 ? 1 : -1;
+          const t = base + quantiza((x.ini + desloc) / div * 4), d = Math.max(PASSO_MIN, quantiza(x.dur / div * 4));
+          const nota = { t, d, n: Math.max(0, Math.min(127, x.n)), v: x.voz,
+            ligaInicio: x.ties.includes('start'), ligaFim: x.ties.includes('stop') };
+          if (x.alter) nota.e = x.alter > 0 ? 1 : -1;
           if (Object.keys(x.marcas).length) nota.marcas = x.marcas;
           if (x.slurs.length) nota.slurs = x.slurs;
           x.pp.notas.push(nota);
-          if (x.ties.includes('start')) abertas.set(chave, nota); else abertas.delete(chave);
         }
       });
-      const sts = [...pautas.keys()].sort((a, b) => a - b);
-      // cada pauta guarda uma voz só: as vozes de uma pauta que cabem juntas (acordes, revezando) viram uma;
-      // a que segura nota enquanto a outra anda ganha pauta própria, pra nada perder duração
-      const cabe = ns => { const l = [...ns].sort((a, b) => a.t - b.t); for (let i = 0; i < l.length; i++) { const x = l[i]; for (let j = i + 1; j < l.length && l[j].t < x.t + x.d; j++) if (l[j].t !== x.t || l[j].d !== x.d) return false; } return true; };
-      for (const st of sts) {
-        const pp = pautas.get(st); if (!pp.notas.length) continue;
-        leExpressoesXML(pp);
-        const vozes = new Map(); for (const x of pp.notas) { if (!vozes.has(x.v)) vozes.set(x.v, []); vozes.get(x.v).push(x); delete x.v; }
-        const grupos = [];
-        for (const ns of vozes.values()) { const g = grupos.find(g => cabe(g.concat(ns))); if (g) g.push(...ns); else grupos.push([...ns]); }
-        grupos.forEach(ns => {
-          ns.sort((a, b) => a.t - b.t || a.n - b.n);
-          const media = ns.reduce((s, x) => s + x.n, 0) / ns.length;
-          p.pautas.push({ inst, clave: pp.clave && grupos.length === 1 ? pp.clave : (media < 58 ? 'fa' : pp.clave || 'sol'), mudo: false, notas: ns });
-        });
+      for (const st of [...pautas.keys()].sort((a, b) => a - b)) pautasImportadas.push({ ...pautas.get(st), inst });
+    }
+    return montaPartitura(p, pautasImportadas, { comp: compDef, armadura: armDef, bpm });
+  }
+
+  function juntaLigaduras(eventos) {
+    const abertas = new Map(), notas = [];
+    for (const x of eventos.sort((a, b) => a.t - b.t || a.n - b.n)) {
+      const { ligaInicio, ligaFim, ligaAntiga, ...nota } = x, chave = nota.v + ':' + nota.n;
+      const ab = abertas.get(chave);
+      if (ab && (ligaFim || ab.antiga) && Math.abs(ab.nota.t + ab.nota.d - nota.t) <= PASSO_MIN) {
+        const anterior = ab.nota;
+        anterior.d = nota.t + nota.d - anterior.t;
+        if (nota.marcas) anterior.marcas = { ...anterior.marcas, ...nota.marcas };
+        if (nota.slurs) anterior.slurs = [...(anterior.slurs || []), ...nota.slurs];
+        if (ligaInicio) ab.antiga = ligaAntiga; else abertas.delete(chave);
+      } else {
+        notas.push(nota);
+        if (ligaInicio) abertas.set(chave, { nota, antiga: ligaAntiga }); else abertas.delete(chave);
+      }
+    }
+    return notas;
+  }
+
+  function montaPartitura(p, pautas, { comp, armadura, bpm }) {
+    p.comp = comp || 4; p.armadura = armadura || 0;
+    p.bpm = Math.round(Math.max(20, Math.min(300, bpm || 100)));
+    // Uma pauta do editor comporta acordes e notas sucessivas. Vozes sobrepostas ganham pautas próprias.
+    const cabe = ns => {
+      const l = [...ns].sort((a, b) => a.t - b.t);
+      return l.every((x, i) => !l[i + 1] || l[i + 1].t >= x.t + x.d || (l[i + 1].t === x.t && l[i + 1].d === x.d));
+    };
+    for (const pp of pautas) {
+      const notas = juntaLigaduras(pp.notas);
+      if (!notas.length) continue;
+      leExpressoesXML({ notas, direcoes: pp.direcoes || [] });
+      const vozes = new Map();
+      for (const x of notas) {
+        if (!vozes.has(x.v)) vozes.set(x.v, []);
+        vozes.get(x.v).push(x); delete x.v;
+      }
+      const grupos = [];
+      for (const ns of vozes.values()) {
+        const grupo = grupos.find(g => cabe(g.concat(ns)));
+        if (grupo) grupo.push(...ns); else grupos.push(ns);
+      }
+      for (const ns of grupos) {
+        const media = ns.reduce((s, x) => s + x.n, 0) / ns.length;
+        const clave = pp.clave && grupos.length === 1 ? pp.clave : (media < 58 ? 'fa' : pp.clave || 'sol');
+        const pt = { inst: pp.inst, clave, mudo: false, notas: ns };
+        normaliza(pt); p.pautas.push(pt);
       }
     }
     if (!p.pautas.length) throw new Error('Não achei nenhuma nota com altura nessa partitura (só percussão?).');
-    p.comp = compDef || 4; p.armadura = armDef || 0; p.bpm = Math.round(Math.max(20, Math.min(300, bpm || 100)));
-    const old = E.p; E.p = p; p.pautas.forEach(pt => normaliza(pt)); E.p = old;
-    const Tt = quantiza(p.comp * 4);
-    p.compassos = Math.max(4, Math.ceil(Math.max(...p.pautas.map(pt => pt.notas.reduce((m, x) => Math.max(m, x.t + x.d), 0))) / Tt));
+    const fim = p.pautas.reduce((f, pt) => pt.notas.reduce((m, x) => Math.max(m, x.t + x.d), f), 0);
+    p.compassos = Math.max(4, Math.ceil(fim / (p.comp * 4)));
     return p;
   }
+
+  // MuseScore guarda alturas de concerto e durações em frações de semibreve.
+  const FIG_MUSESCORE = {
+    long: 16, longa: 16, breve: 8, whole: 4, half: 2, quarter: 1, eighth: 0.5,
+    '16th': 1 / 4, '32nd': 1 / 8, '64th': 1 / 16, '128th': 1 / 32, '256th': 1 / 64
+  };
+  const filhoXML = (el, nome) => el && [...el.children].find(c => c.localName === nome);
+  const textoXML = (el, nome) => filhoXML(el, nome)?.textContent.trim() || '';
+  const numeroXML = (el, nome) => {
+    const valor = textoXML(el, nome);
+    return valor ? Number(valor) : NaN;
+  };
+  function fracaoMuseScore(s) {
+    const m = /^(-?\d+)\s*\/\s*(\d+)$/.exec(s);
+    return m && +m[2] ? +m[1] / +m[2] : null;
+  }
+  function formulaMuseScore(el) {
+    const n = numeroXML(el, 'sigN'), d = numeroXML(el, 'sigD');
+    return n > 0 && d > 0 ? n * 4 / d : null;
+  }
+  function duracaoMuseScore(el, div, medida, proporcao) {
+    const tipo = textoXML(el, 'durationType');
+    const explicita = fracaoMuseScore(textoXML(el, 'duration'));
+    if (tipo === 'measure') return explicita > 0 ? explicita * 4 * div : medida;
+    const dur = explicita > 0 ? explicita * 4 : FIG_MUSESCORE[tipo];
+    const pontos = Math.max(0, Math.min(4, numeroXML(el, 'dots') || 0));
+    return dur > 0 ? dur * (2 - 2 ** -pontos) * div * proporcao : 0;
+  }
+  const claveMuseScore = s => /^G/i.test(s) ? 'sol' : /^F/i.test(s) ? 'fa' : null;
+
+  async function deMuseScore(entrada, nomeArq = 'Partitura') {
+    const texto = typeof entrada === 'string' ? entrada
+      : new Uint8Array(entrada, 0, Math.min(2, entrada.byteLength))[0] === 0x50
+        ? await lePartituraZip(entrada, 'mscz') : new TextDecoder().decode(entrada);
+    const doc = new DOMParser().parseFromString(texto, 'application/xml'), raiz = doc.documentElement;
+    const score = filhoXML(raiz, 'Score');
+    if (doc.querySelector('parsererror') || raiz.localName !== 'museScore' || !score) {
+      throw new Error('Esse arquivo não é uma partitura MuseScore válida.');
+    }
+    const versao = raiz.getAttribute('version') || '';
+    if (/^2(?:\.|$)/.test(versao)) {
+      throw new Error('Arquivo do MuseScore 2: abra no MuseScore e salve de novo, ou exporte como MusicXML.');
+    }
+    const meta = nome => score.querySelector(`:scope > metaTag[name="${nome}"]`)?.textContent.trim();
+    const tituloVbox = [...score.querySelectorAll(':scope > Staff > VBox > Text')]
+      .find(el => textoXML(el, 'style').toLowerCase() === 'title');
+    const p = nova(meta('workTitle') || textoXML(tituloVbox, 'text') || nomeArq.replace(/\.msc[zx]$/i, ''));
+    p.autor = meta('composer') || ''; p.pautas = [];
+    const divisao = numeroXML(score, 'Division') || numeroXML(raiz, 'Division');
+    const div = Number.isFinite(divisao) && divisao > 0 ? divisao : 480;
+    const partes = new Map(), pautas = [...score.querySelectorAll(':scope > Staff')];
+    for (const parte of score.querySelectorAll(':scope > Part')) {
+      const instrumento = filhoXML(parte, 'Instrument');
+      const id = textoXML(instrumento, 'instrumentId');
+      const nome = [textoXML(parte, 'trackName'), textoXML(instrumento, 'longName')].join(' ');
+      const programa = instrumento?.querySelector('Channel > program')?.getAttribute('value');
+      const prog = programa != null && /^\d+$/.test(programa) ? +programa + 1 : undefined;
+      const inst = instDe(id ? id.split('.').at(-1) + ' ' + nome : nome, prog);
+      for (const st of parte.querySelectorAll(':scope > Staff')) partes.set(st.getAttribute('id'), {
+        inst, clave: claveMuseScore(textoXML(st, 'defaultClef')),
+        percussao: st.querySelector('StaffType[group="percussion"]') !== null
+      });
+    }
+    const comp = [...score.querySelectorAll(':scope > Staff > Measure TimeSig')].map(formulaMuseScore).find(Boolean) || 4;
+    const claves = [...score.querySelectorAll(':scope > Staff > Measure KeySig')];
+    const armadura = claves.map(el => textoXML(el, 'accidental') ? numeroXML(el, 'accidental') : numeroXML(el, 'concertKey'))
+      .find(k => Number.isInteger(k) && k >= -7 && k <= 7);
+    const bpm = [...score.querySelectorAll(':scope > Staff > Measure Tempo')]
+      .map(el => numeroXML(el, 'tempo') * 60).find(b => Number.isFinite(b) && b > 0);
+    // A duração de um compasso é comum às pautas, mesmo quando a indicação aparece em uma só.
+    const medidas = pautas.map(st => [...st.querySelectorAll(':scope > Measure')]);
+    const total = medidas.reduce((n, m) => Math.max(n, m.length), 0);
+    const tempos = [];
+    let formula = comp, base = 0;
+    for (let i = 0; i < total; i++) {
+      const mesmo = medidas.map(m => m[i]).filter(Boolean);
+      formula = mesmo.map(m => formulaMuseScore(m.querySelector('TimeSig'))).find(Boolean) || formula;
+      const len = mesmo.map(m => fracaoMuseScore(m.getAttribute('len') || '')).find(v => v > 0);
+      const tamanho = (len ? len * 4 : formula) * div;
+      const desloc = i === 0 ? Math.max(0, formula * div - tamanho) : 0;
+      tempos.push({ t: base + desloc, tamanho });
+      base += desloc + tamanho;
+    }
+    const emPassos = t => quantiza(t * 4 / div);
+    const importadas = [];
+    for (const [si, st] of pautas.entries()) {
+      const info = partes.get(st.getAttribute('id')) || { inst: 'acoustic_grand_piano' };
+      if (info.percussao || st.querySelector(':scope > StaffType[group="percussion"]')) continue;
+      const pp = { inst: info.inst, clave: null, notas: [] };
+      for (const [mi, med] of medidas[si].entries()) {
+        const { t: inicio, tamanho } = tempos[mi];
+        for (const [v, voz] of [...med.querySelectorAll(':scope > voice')].entries()) {
+          let pos = inicio, dinamica;
+          const tuplet = [];
+          for (const el of voz.children) {
+            switch (el.localName) {
+              case 'Clef':
+                pp.clave ||= claveMuseScore(textoXML(el, 'concertClefType') || textoXML(el, 'transposingClefType'));
+                break;
+              case 'Dynamic': {
+                const tipo = textoXML(el, 'subtype');
+                if (Object.hasOwn(EX.velocidades, tipo)) dinamica = tipo;
+                break;
+              }
+              case 'location': {
+                const avanco = fracaoMuseScore(textoXML(el, 'fractions'));
+                if (avanco != null) pos += avanco * 4 * div;
+                break;
+              }
+              case 'Tuplet': {
+                const normal = numeroXML(el, 'normalNotes'), atual = numeroXML(el, 'actualNotes');
+                tuplet.push(normal > 0 && atual > 0 ? normal / atual : 1);
+                break;
+              }
+              case 'endTuplet':
+                tuplet.pop();
+                break;
+              case 'Chord':
+              case 'Rest': {
+                if (el.localName === 'Chord' && [...el.children].some(c => /^(?:acciaccatura|appoggiatura|grace)/i.test(c.localName))) break;
+                const ticks = duracaoMuseScore(el, div, tamanho, tuplet.reduce((a, b) => a * b, 1));
+                if (!ticks) break;
+                const t = emPassos(pos), d = Math.max(PASSO_MIN, emPassos(pos + ticks) - t);
+                if (el.localName === 'Chord') for (const no of el.querySelectorAll(':scope > Note')) {
+                  const n = numeroXML(no, 'pitch'), tpc = numeroXML(no, 'tpc');
+                  if (!Number.isInteger(n) || n < 0 || n > 127) continue;
+                  const spanners = [...no.querySelectorAll(':scope > Spanner[type="Tie"]')];
+                  const ligaAntiga = !!filhoXML(no, 'Tie');
+                  const nota = { t, d, n, v, ligaAntiga,
+                    ligaInicio: ligaAntiga || spanners.some(s => filhoXML(s, 'next')),
+                    ligaFim: spanners.some(s => filhoXML(s, 'prev')) };
+                  if (Number.isFinite(tpc) && (tpc < 13 || tpc > 19)) nota.e = tpc < 13 ? -1 : 1;
+                  if (dinamica) { marcaXML(nota, dinamica); dinamica = undefined; }
+                  pp.notas.push(nota);
+                }
+                pos += ticks;
+                break;
+              }
+            }
+          }
+        }
+      }
+      pp.clave ||= info.clave;
+      importadas.push(pp);
+    }
+    return montaPartitura(p, importadas, { comp, armadura, bpm });
+  }
+
   const paraNotas = p => EX.eventos(p, { vizinha, exportando: true }).lista
     .map(({ inst, n, t, dur, vel }) => ({ inst, n, t, dur, vel }));
   function expressoesDaPautaXML(pt) {
@@ -1107,6 +1285,8 @@ const PARTITURA = (() => {
   function musicXML(p) {
     const T = p.comp * 4, e = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'), k = p.armadura || 0;
     let partes = '', lista = '';
+    const unidade = [4, 8, 16, 32, 64].find(u => Number.isInteger(p.comp * u / 4)) || 4;
+    const tempos = p.comp * unidade / 4;
     p.pautas.forEach((pt, pi) => {
       lista += `<score-part id="P${pi + 1}"><part-name>${e(OV.nomeInst(pt.inst))}</part-name><score-instrument id="P${pi + 1}-I1"><instrument-name>${e(OV.nomeInst(pt.inst))}</instrument-name></score-instrument><midi-instrument id="P${pi + 1}-I1"><midi-channel>${pi >= 9 ? pi + 2 : pi + 1}</midi-channel><midi-program>${((OV.INST[pt.inst] || [])[8] || 0) + 1}</midi-program></midi-instrument></score-part>`;
       let medidas = '';
@@ -1114,7 +1294,7 @@ const PARTITURA = (() => {
       const old = E.p; E.p = p;
       for (let c = 0; c < p.compassos; c++) {
         const ini = c * T, fim = ini + T, ac = acidentesDe(pt, c); let m = `<measure number="${c + 1}">`;
-        if (c === 0) m += `<attributes><divisions>${DIVISOES_XML}</divisions><key><fifths>${k}</fifths></key><time><beats>${p.comp}</beats><beat-type>4</beat-type></time><clef><sign>${pt.clave === 'sol' ? 'G' : 'F'}</sign><line>${pt.clave === 'sol' ? 2 : 4}</line></clef></attributes>${pi === 0 ? `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${p.bpm}</per-minute></metronome></direction-type><sound tempo="${p.bpm}"/></direction>` : ''}`;
+        if (c === 0) m += `<attributes><divisions>${DIVISOES_XML}</divisions><key><fifths>${k}</fifths></key><time><beats>${tempos}</beats><beat-type>${unidade}</beat-type></time><clef><sign>${pt.clave === 'sol' ? 'G' : 'F'}</sign><line>${pt.clave === 'sol' ? 2 : 4}</line></clef></attributes>${pi === 0 ? `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${p.bpm}</per-minute></metronome></direction-type><sound tempo="${p.bpm}"/></direction>` : ''}`;
         for (const dir of direcoes) if (dir.t >= ini && (dir.t < fim || (dir.t === fim && c === p.compassos - 1))) {
           const acima = dir.xml.startsWith('<words>');
           m += `<direction placement="${acima ? 'above' : 'below'}"><direction-type>${dir.xml}</direction-type><offset>${(dir.t - ini) / PASSO_MIN}</offset></direction>`;
@@ -1437,7 +1617,7 @@ const PARTITURA = (() => {
     normalizaTudo(); garanteCompassos(); sincronizaPainel(); desenha(); renderBarra();
     if (folhaEl) folhaEl.scrollTop = 0;
   }
-  return { deMusicXML,
+  return { deMusicXML, deMuseScore,
     montar, abrir, nova, desenha, entrada, tecla, tocar, parar, deNotas, paraNotas, musicXML,
     get instAtual() { return E.p && E.modo === 'esc' && E.p.pautas[E.cursor.pauta] ? E.p.pautas[E.cursor.pauta].inst : null; },
     get aberta() { return E.p; }, get escrevendo() { return !!E.p && E.modo === 'esc'; }, get tocando() { return !!E.tocando; },
