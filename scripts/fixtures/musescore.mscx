@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<museScore version="4.00">
+  <Score>
+    <Division>480</Division>
+    <metaTag name="workTitle">Dueto em Mi bemol</metaTag>
+    <metaTag name="composer">Teste Orquestra Viva</metaTag>
+    <Part>
+      <Staff id="1"><StaffType group="pitched"/></Staff>
+      <trackName>Violino</trackName>
+      <Instrument><instrumentId>strings.violin</instrumentId><Channel><program value="40"/></Channel></Instrument>
+    </Part>
+    <Part>
+      <Staff id="2"><StaffType group="pitched"/></Staff>
+      <trackName>Violoncelo</trackName>
+      <Instrument><instrumentId>strings.cello</instrumentId><Channel><program value="42"/></Channel></Instrument>
+    </Part>
+    <Staff id="1">
+      <Measure len="1/4">
+        <voice>
+          <Clef><concertClefType>G</concertClefType></Clef>
+          <TimeSig><sigN>3</sigN><sigD>4</sigD></TimeSig>
+          <KeySig><concertKey>-3</concertKey></KeySig>
+          <Tempo><tempo>2</tempo></Tempo>
+          <Dynamic><subtype>p</subtype></Dynamic>
+          <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc><Spanner type="Tie"><next><location><measures>1</measures></location></next></Spanner></Note></Chord>
+        </voice>
+      </Measure>
+      <Measure>
+        <voice>
+          <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc><Spanner type="Tie"><prev><location><measures>-1</measures></location></prev></Spanner></Note></Chord>
+          <Chord><durationType>eighth</durationType><dots>1</dots><Note><pitch>70</pitch><tpc>12</tpc></Note></Chord>
+          <Tuplet><normalNotes>2</normalNotes><actualNotes>3</actualNotes><baseNote>eighth</baseNote></Tuplet>
+          <Chord><durationType>eighth</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+          <Chord><durationType>eighth</durationType><Note><pitch>65</pitch><tpc>13</tpc></Note></Chord>
+          <Chord><durationType>eighth</durationType><Note><pitch>63</pitch><tpc>11</tpc></Note></Chord>
+          <endTuplet/>
+          <Chord><durationType>16th</durationType><Note><pitch>63</pitch><tpc>11</tpc></Note><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+        </voice>
+        <voice>
+          <Chord><durationType>half</durationType><dots>1</dots><Note><pitch>55</pitch><tpc>15</tpc></Note></Chord>
+        </voice>
+      </Measure>
+    </Staff>
+    <Staff id="2">
+      <Measure len="1/4">
+        <voice>
+          <Clef><concertClefType>F</concertClefType></Clef>
+          <Chord><durationType>quarter</durationType><Note><pitch>51</pitch><tpc>11</tpc></Note></Chord>
+        </voice>
+      </Measure>
+      <Measure>
+        <voice>
+          <Rest><durationType>measure</durationType><duration>3/4</duration></Rest>
+        </voice>
+      </Measure>
+      <Measure>
+        <voice>
+          <Chord><durationType>eighth</durationType><acciaccatura/><Note><pitch>50</pitch><tpc>16</tpc></Note></Chord>
+          <Chord><durationType>64th</durationType><Note><pitch>51</pitch><tpc>11</tpc></Note></Chord>
+          <Chord><durationType>32nd</durationType><Note><pitch>53</pitch><tpc>13</tpc></Note></Chord>
+        </voice>
+      </Measure>
+    </Staff>
+  </Score>
+</museScore>
