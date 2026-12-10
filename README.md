@@ -18,6 +18,10 @@ Uma barra à esquerda com quatro lugares: **Biblioteca** (tudo que você tem: co
 
 - **Compor uma música nova:** escolha um humor (Épico, Aventura, Sombrio, Alegre, Misterioso, Melancólico, Calmo, Oriental, Ficção científica, Medieval) ou deixe em Qualquer, e toque em **Compor**. Ele sorteia escala, andamento, acordes e instrumentos dentro de regras que sempre combinam. Gostou? A estrela guarda na Biblioteca.
 - **Compor a partir do seu tema:** toque uma melodia curta (teclado MIDI, do PC ou o piano da tela) e a orquestra descobre a tonalidade, escolhe acordes que abraçam as suas notas e desenvolve o tema com variações: original, transposto, invertido, aumentado, em sequência e em cânone com uma resposta. Na partitura, **Exportar → Desenvolver como tema** faz o mesmo com o que você escreveu.
+- **Música com sentimento:** a melodia anda em frases de 4 compassos com um arco (sobe até o ponto alto e volta pra casa), apojaturas que resolvem, cadências que respiram, o último compasso da frase segura um pouquinho, e no clímax as cordas, madeiras e metais dobram uma oitava abaixo. O fim da frase não corta seco: a nota fica e vai esvaindo.
+- **Músicos que tocam com intenção:** legato de verdade (a nota seguinte nasce de dentro da anterior), portamento nos saltos das cordas e vozes, vibrato que chega depois do ataque, nota longa que cresce e relaxa, gravação diferente a cada nota repetida (round robin), cor que muda com a força, e cada naipe no seu lugar do palco (perto ou no fundo, esquerda ou direita).
+- **A sala:** câmara, concerto, estúdio ou catedral, ou **a sua sala gravada** (.wav de resposta ao impulso, como o que o Sonar exporta). Fica no botão de áudio, no topo.
+- **Bancos de som SFZ:** importe a pasta de um banco que você baixou (VSCO 2, Sonatina, Virtual Playing Orchestra, Pianobook...) e cada .sfz vira um instrumento novo nas listas, com camadas de força e round robin. Os sons ficam guardados no app.
 - **8 músicas prontas** (as mesmas climas da Mesa Viva).
 - **Mexer ao vivo:**
   - **Tensão:** quantos instrumentos entram.
@@ -31,6 +35,8 @@ Uma barra à esquerda com quatro lugares: **Biblioteca** (tudo que você tem: co
   - **Selecionar** (V): clique numa nota, Shift+clique soma, ou puxe um retângulo. **Arraste** pra mudar a altura (na escala) e o lugar; a nota segue o ponteiro.
   - **Escrever** (N): uma nota fantasma mostra onde e qual nota vai cair; clique pra pôr. Também dá pra escrever pelas letras **A–G** ou tocando no teclado MIDI, no do PC ou no piano da tela (acordes inclusive).
   - **Ctrl+Z / Ctrl+Y** desfazem e refazem tudo; **Ctrl+C / X / V** copiam, cortam e colam (por cima, como no MuseScore); **Ctrl+A** seleciona tudo; **↑ ↓** meio tom, **Ctrl** oitava, **Alt** um grau da escala; **← →** movem a seleção.
+  - **Abre MusicXML** (.musicxml, .xml e .mxl do MuseScore, Sibelius, Finale e Dorico): pautas, claves, tonalidade, compasso, andamento, instrumentos (inclusive os transpositores), anacruse e ligaduras. Quando duas vozes dividem uma pauta e uma segura nota enquanto a outra anda, cada uma ganha pauta própria pra nada perder duração.
+  - **Ligadura de valor:** a nota pode durar o quanto quiser, atravessando a barra de compasso; no desenho ela vira notas ligadas, e o MusicXML sai ligado também.
   - Figuras de semibreve a semicolcheia (**2–6**), ponto, bemol, bequadro e sustenido, **tonalidade** com armadura e acidentes que respeitam o compasso, colcheias e semicolcheias unidas por barra, espaçamento proporcional como na gravura de verdade.
   - Botão direito apaga a nota; no compasso, abre o menu pra inserir, limpar ou apagar compassos.
   - Painel do lado com título, compositor, andamento, compasso, tonalidade e as pautas (instrumento, clave, calar, ordem).

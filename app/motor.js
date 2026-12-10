@@ -156,9 +156,17 @@ const OV = (() => {
     if (comp.fraco) for (const art in out) out[art] = out[art].filter(x => x.cam === 0);
     return out;
   }
+  // bancos de fora (SFZ que a pessoa importou): o carregador devolve { listas, buffers: Map(arq -> AudioBuffer) }
+  const EXTRA = {};
+  function registraBanco(id, cfg, carregador) { INST[id] = cfg; EXTRA[id] = carregador; CARREGANDO.delete(id); delete AMOS[id]; }
+  function removeBanco(id) { delete INST[id]; delete EXTRA[id]; CARREGANDO.delete(id); delete AMOS[id]; }
   function carregaInst(ctx, inst) {
     if (!INST[inst]) return Promise.resolve();
     if (CARREGANDO.has(inst)) return CARREGANDO.get(inst);
+    if (EXTRA[inst]) {
+      const p = Promise.resolve(EXTRA[inst](ctx)).then(r => { if (!r) return; for (const [arq, b] of r.buffers) BUF.set(arq, b); AMOS[inst] = r.listas; }).catch(e => { console.warn('banco', inst, e); CARREGANDO.delete(inst); });
+      CARREGANDO.set(inst, p); return p;
+    }
     const p = indice().then(ind => {
       const ls = listasDe(ind, inst); if (!ls) return;
       const arqs = new Set(); for (const l of Object.values(ls)) for (const x of l) arqs.add(x.arq);
@@ -178,95 +186,170 @@ const OV = (() => {
   const pronto = inst => !!AMOS[inst];
   const temArt = (inst, art) => !!(AMOS[inst] && AMOS[inst][art] && AMOS[inst][art].length);
   // escolhe a gravação mais perto da nota, na camada de força certa
-  function escolhe(inst, n, vel, art) {
+  // Escolhe a gravação: a de raiz mais perto da nota, na camada de força certa. Com "varia", sorteia entre
+  // as vizinhas (até 2 semitons) e evita repetir a mesma da vez anterior: nota repetida não vira metralhadora.
+  const ULTIMA = new Map();
+  function escolhe(inst, n, vel, art, varia) {
     const ls = AMOS[inst]; if (!ls) return null;
     const l = (ls[art] && ls[art].length ? ls[art] : ls.sus) || Object.values(ls)[0]; if (!l || !l.length) return null;
-    let melhor = Infinity; for (const x of l) { const d = Math.abs(x.raiz - n) + (x.raiz > n ? 0.1 : 0); if (d < melhor) melhor = d; }
-    const cand = l.filter(x => Math.abs(x.raiz - n) + (x.raiz > n ? 0.1 : 0) === melhor);
-    const quer = vel >= 62 ? 1 : 0, x = cand.find(c => c.cam === quer) || cand[cand.length - 1];
-    return { buf: BUF.get(x.arq), raiz: x.raiz, forte: x.cam === 1, camadas: cand.length > 1, g: x.g || 1 };
+    const dist = x => Math.abs(x.raiz - n) + (x.raiz > n ? 0.1 : 0);
+    let melhor = Infinity; for (const x of l) { const d = dist(x); if (d < melhor) melhor = d; }
+    const quer = vel >= 62 ? 1 : 0;
+    let cand = l.filter(x => dist(x) === melhor);
+    let x = cand.find(c => c.cam === quer) || cand[cand.length - 1];
+    if (varia) {
+      const viz = l.filter(c => dist(c) <= melhor + 2.2 && (c.cam === x.cam || !cand.some(q => q.cam === quer)));
+      const chave = inst + ':' + n + ':' + art, ant = ULTIMA.get(chave);
+      const op = viz.filter(c => c.arq !== ant);
+      if (op.length) x = op[Math.floor(Math.random() * op.length)];
+      ULTIMA.set(chave, x.arq);
+    }
+    return { buf: BUF.get(x.arq), raiz: x.raiz, forte: x.cam === 1, camadas: l.some(c => c.cam !== l[0].cam), g: x.g || 1, orquestral: !!ls.curto };
   }
   const instsDe = m => [...new Set((m.camadas || []).map(c => c.inst).filter(i => INST[i]).concat(['timpani', 'reverse_cymbal', 'prato', 'bumbo', 'caixa', (m.camadas || []).some(c => c.tipo === 'bateria') ? 'bumbo' : 'gongo']))];
 
-  let IR = null;
-  /* Sala de concerto: pré-atraso, reflexões das paredes nos primeiros 80 ms (cada uma de um lado)
-     e a cauda, que perde os agudos mais rápido que os graves (o ar e a madeira absorvem o agudo).
-     Ruído branco com o mesmo decaimento em tudo (o jeito antigo) soa metálico, de "efeito". */
-  function impulso(a) {
-    const sr = a.sampleRate, dur = 2.8, len = Math.floor(sr * dur), b = a.createBuffer(2, len, sr);
-    const pre = Math.floor(0.018 * sr), rtGrave = 2.3, rtAgudo = 0.9;
+  let IR = null, SALA = 'concerto', IR_PROPRIO = null;
+  const CONVOLVERS = new Set();
+  /* Sala: pré-atraso, reflexões das paredes nos primeiros 80 ms (cada uma de um lado) e a cauda, que perde
+     os agudos mais rápido que os graves (o ar e a madeira absorvem o agudo). Ruído branco com o mesmo
+     decaimento em tudo soa metálico, de "efeito". */
+  const SALAS = {
+    camara: { nome: 'Sala de câmara', dur: 1.7, pre: 0.009, grave: 1.25, agudo: 0.55, refl: 10, larg: 0.045 },
+    concerto: { nome: 'Sala de concerto', dur: 2.9, pre: 0.018, grave: 2.3, agudo: 0.9, refl: 14, larg: 0.075 },
+    estudio: { nome: 'Estúdio de trilha (palco grande)', dur: 3.6, pre: 0.024, grave: 2.8, agudo: 1.25, refl: 18, larg: 0.09 },
+    catedral: { nome: 'Catedral', dur: 6.5, pre: 0.035, grave: 5.6, agudo: 2.2, refl: 22, larg: 0.14 }
+  };
+  function impulso(a, tipo = SALA) {
+    if (tipo === 'propria' && IR_PROPRIO) return reamostra(a, IR_PROPRIO);
+    const S = SALAS[tipo] || SALAS.concerto;
+    const sr = a.sampleRate, len = Math.floor(sr * S.dur), b = a.createBuffer(2, len, sr);
+    const pre = Math.floor(S.pre * sr);
     for (let c = 0; c < 2; c++) {
-      const d = b.getChannelData(c), r = rng(77, c);
-      // cauda: grave e agudo separados por um filtro de um polo, cada um com seu tempo de decaimento
+      const d = b.getChannelData(c), r = rng(77, c, strId(tipo));
       let lp = 0, lp2 = 0;
       for (let i = pre; i < len; i++) {
-        const t = (i - pre) / sr, n = r() * 2 - 1;
-        lp += (n - lp) * 0.06; lp2 += (lp - lp2) * 0.25;
-        const grave = lp2 * Math.exp(-6.9 * t / rtGrave) * 2.4, agudo = (n - lp) * Math.exp(-6.9 * t / rtAgudo) * 0.55;
-        const entra = Math.min(1, t / 0.06); // a cauda vai crescendo enquanto as reflexões chegam
+        const t = (i - pre) / sr, nn = r() * 2 - 1;
+        lp += (nn - lp) * 0.06; lp2 += (lp - lp2) * 0.25;
+        const grave = lp2 * Math.exp(-6.9 * t / S.grave) * 2.4, agudo = (nn - lp) * Math.exp(-6.9 * t / S.agudo) * 0.55;
+        const entra = Math.min(1, t / (S.larg * 0.8));
         d[i] = (grave + agudo) * entra * 0.6;
       }
-      // reflexões iniciais
-      const rr = rng(91, c);
-      for (let k = 0; k < 14; k++) {
-        const tt = 0.008 + rr() * 0.075, i = pre + Math.floor(tt * sr), g = (0.5 + rr() * 0.5) * Math.exp(-tt * 18) * (k % 2 === c ? 1 : 0.55);
+      const rr = rng(91, c, strId(tipo));
+      for (let k = 0; k < S.refl; k++) {
+        const tt = 0.006 + rr() * S.larg, i = pre + Math.floor(tt * sr), g = (0.5 + rr() * 0.5) * Math.exp(-tt * 18) * (k % 2 === c ? 1 : 0.55);
         if (i < len) d[i] += (rr() < 0.5 ? -1 : 1) * g;
       }
     }
     return b;
+  }
+  // resposta ao impulso gravada (ex.: a do Sonar): mono ou estéreo, qualquer taxa
+  function reamostra(a, ir) {
+    const { canais, taxa } = ir, f = a.sampleRate / taxa, len = Math.floor(canais[0].length * f), b = a.createBuffer(2, len, a.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const src = canais[Math.min(c, canais.length - 1)], d = b.getChannelData(c);
+      for (let i = 0; i < len; i++) { const x = i / f, j = Math.floor(x), fr = x - j; d[i] = (src[j] || 0) * (1 - fr) + (src[j + 1] || 0) * fr; }
+      // sala mono: o lado direito sai um tiquinho atrasado e invertido nas reflexões, pra abrir o estéreo
+      if (canais.length === 1 && c === 1) { const atr = Math.floor(0.011 * a.sampleRate); for (let i = len - 1; i >= atr; i--) d[i] = d[i - atr] * 0.92; for (let i = 0; i < atr; i++) d[i] *= 0.3; }
+    }
+    // normaliza a energia pra sala gravada não sair mais alta que as nossas
+    let e = 0; for (let c = 0; c < 2; c++) for (const v of b.getChannelData(c)) e += v * v;
+    const alvo = 400, k = Math.sqrt(alvo / Math.max(1e-9, e)) * (a.sampleRate / 44100) ** 0.5;
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= k; }
+    return b;
+  }
+  function defineSala(tipo, proprio) {
+    if (proprio) IR_PROPRIO = proprio;
+    SALA = tipo === 'propria' && !IR_PROPRIO ? 'concerto' : tipo;
+    IR = null;
+    for (const cv of CONVOLVERS) { try { cv.buffer = impulso(cv.context); } catch (e) { CONVOLVERS.delete(cv); } }
   }
   // barramento: entrada -> compressor -> ganho -> saída (+ sala)
   function barramento(a, destino, ganho = 1, sala = 0.27) {
     const entrada = a.createGain(), comp = a.createDynamicsCompressor(), saida = a.createGain();
     comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 2.5; comp.attack.value = 0.03; comp.release.value = 0.3;
     saida.gain.value = GANHO_BASE * ganho;
-    if (!IR || IR.sampleRate !== a.sampleRate) IR = impulso(a);
+    if (!IR || IR.sampleRate !== a.sampleRate || IR.tipo !== SALA) { IR = impulso(a); IR.tipo = SALA; }
     const cv = a.createConvolver(), ret = a.createGain(), envio = a.createGain();
     cv.buffer = IR; ret.gain.value = sala * 1.3; envio.gain.value = 0.55;
     entrada.connect(comp); entrada.connect(envio); envio.connect(cv); cv.connect(ret); ret.connect(saida);
     comp.connect(saida); saida.connect(destino);
-    return { entrada, saida, sala: ret };
+    if (!(typeof OfflineAudioContext !== 'undefined' && a instanceof OfflineAudioContext)) CONVOLVERS.add(cv);
+    // quem está mais no fundo do palco manda mais pra sala (entra direto no eco, sem passar pelo envio geral)
+    entrada.envioBus = cv;
+    return { entrada, saida, sala: ret, envio: cv };
   }
-
-  /* Uma nota. Nota longa usa a gravação sustentada; se durar mais que ela, emenda pedaços do meio
-     da gravação com fade cruzado. Cada nota ganha uma variação mínima de afinação, como num músico de verdade. */
+  /* Uma nota tocada por um músico.
+     - Nota longa usa a gravação sustentada; se durar mais que ela, emenda pedaços do meio com fade cruzado.
+     - Força muda o timbre: tocar de leve é mais escuro (filtro), não só mais baixo.
+     - Vibrato entra devagar nas notas longas (corda, voz, sopro), como músico de verdade.
+     - Legato: a nota nova nasce sem o ataque e a velha some por baixo; nas cordas e vozes, às vezes desliza (portamento).
+     - Cada um senta num lugar: esquerda/direita e frente/fundo (o fundo é mais escuro e tem mais sala). */
   const XF = 0.45, PICO_CRESC = 3.5;
-  // onde cada um senta na orquestra, visto da plateia (-1 esquerda, 1 direita)
   const PANORAMA = {
     violin: -0.42, viola: 0.08, cello: 0.32, contrabass: 0.5, orchestral_harp: -0.6, celesta: -0.5, acoustic_grand_piano: -0.3,
     flute: -0.18, piccolo: -0.25, oboe: 0.12, clarinet: -0.12, bassoon: 0.2, english_horn: 0.15,
     french_horn: -0.38, trumpet: 0.12, trombone: 0.32, tuba: 0.42, timpani: -0.05, bumbo: 0.15, caixa: 0.2, prato: 0.28, gongo: 0.3, triangulo: 0.25, pandeiro: 0.2,
     glockenspiel: 0.35, marimba: 0.3, xylophone: 0.32, tubular_bells: 0.25, choir_aahs: 0.02, voice_oohs: -0.02
   };
+  // frente (0) a fundo (1) do palco, por família
+  const FUNDO = { cordas: 0.12, baixos: 0.2, teclas: 0.25, dedilhadas: 0.25, madeiras: 0.4, vozes: 0.5, metais: 0.6, percussao: 0.7, sintetizadores: 0.2 };
+  // vibrato que a gente acrescenta (cents); gravação de orquestra já tem o dela, então ali é só um toque
+  const VIBRATO = { cordas: [4, 10], vozes: [3, 8], madeiras: [3, 7], metais: [2, 4] };
+  const SEM_VIBRATO = new Set(['clarinet', 'tuba', 'church_organ', 'bagpipe', 'harpsichord']);
   class Voz {
-    constructor(a, dest, inst, n, t, vel, fim, art = 'sus') {
-      const cfg = INST[inst], am = escolhe(inst, n, vel, art);
+    constructor(a, dest, inst, n, t, vel, fim, art = 'sus', opc = {}) {
+      const cfg = INST[inst], fam = cfg[3], perc = fam === 'percussao' && !cfg[4];
+      const am = escolhe(inst, n, vel, art, perc || art !== 'sus' || opc.varia);
       this.ok = !!(am && am.buf); if (!this.ok) return;
-      const desafina = (Math.random() - 0.5) * 8; // ±4 cents
+      const desafina = (Math.random() - 0.5) * (perc ? 40 : 8); // ±4 cents (percussão: cada batida sai um pouco diferente)
       this.a = a; this.buf = am.buf; this.rate = Math.pow(2, (n - am.raiz) / 12 + desafina / 1200);
       this.sust = !!cfg[4] && (art === 'sus' || art === 'trem'); this.rel = art === 'curto' ? 0.15 : cfg[7];
+      // fim de frase (ou antes de uma pausa): a nota vai esvaindo em vez de cortar
+      if (opc.respira && this.sust) this.rel = Math.max(this.rel, opc.respira);
       this.iniLoop = Math.max(0.5, this.buf.duration * 0.35);
       this.out = a.createGain();
+      // força e distância viram cor: filtro passa-baixa por nota
+      const fundo = FUNDO[fam] || 0.25, fv = vel / 127;
+      let corte = am.camadas ? 7000 + fv * 13000 : 1600 + Math.pow(fv, 1.5) * 17000;
+      corte *= 1 - fundo * 0.38;
+      let ult = this.out;
+      if (corte < 17500 && a.createBiquadFilter) { const f = a.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.45; f.frequency.value = Math.max(900, corte); this.out.connect(f); ult = f; }
       const pan = PANORAMA[inst];
-      if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan + (Math.random() - 0.5) * 0.06)); this.out.connect(p); p.connect(dest); this.pan = p; }
-      else this.out.connect(dest);
+      if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan + (Math.random() - 0.5) * 0.06)); ult.connect(p); ult = p; }
+      ult.connect(dest);
+      const envio = opc.envio || dest.envioBus;
+      if (envio && fundo > 0.15) { const e = a.createGain(); e.gain.value = (fundo - 0.15) * 0.55; ult.connect(e); e.connect(envio); this.envio = e; }
       // com camadas de força, a gravação já tem a cor certa: o volume varia menos
       const curva = am.camadas ? (am.forte ? 0.55 : 0.75) : 1.25;
-      // ganho medido pelo nivelar-sons.py (todo instrumento no mesmo volume percebido)
-      const pico = Math.max(0.0001, am.g * 0.9 * Math.pow(vel / 127, curva) * 0.5);
-      const ata = art === 'sus' ? Math.min(cfg[6], 0.08) : 0.004, g = this.out.gain;
+      const pico = Math.max(0.0001, am.g * 0.9 * Math.pow(vel / 127, curva) * 0.5 * (perc ? 0.88 + Math.random() * 0.24 : 1));
+      const leg = opc.legato && this.sust;
+      const ata = leg ? 0.075 : art === 'sus' ? Math.min(cfg[6], 0.08) : 0.004, g = this.out.gain;
       g.setValueAtTime(0.0001, t);
-      if (this.sust && fim != null && fim - t > 2.2) {
-        // nota longa "respira": começa um pouco mais baixa, cresce até o meio e relaxa (como um arco de verdade)
-        g.linearRampToValueAtTime(pico * 0.72, t + ata); g.linearRampToValueAtTime(pico, t + (fim - t) * 0.45); g.linearRampToValueAtTime(pico * 0.82, fim);
+      const longa = fim != null ? fim - t : 0;
+      if (this.sust && longa > 1.6) {
+        // nota longa respira: entra um pouco abaixo, cresce até perto do meio e relaxa (como um arco de verdade)
+        const ini = leg ? 0.85 : 0.68;
+        g.linearRampToValueAtTime(pico * ini, t + ata); g.linearRampToValueAtTime(pico * 1.06, t + longa * 0.5); g.linearRampToValueAtTime(pico * 0.8, fim);
       } else g.linearRampToValueAtTime(pico, t + ata);
+      // vibrato que chega depois
+      const vb = VIBRATO[fam];
+      if (vb && this.sust && longa > 0.7 && !SEM_VIBRATO.has(inst) && a.createOscillator) {
+        const prof = am.orquestral ? vb[0] : vb[1], lfo = a.createOscillator(), lg = a.createGain();
+        lfo.frequency.value = 4.9 + Math.random() * 0.9;
+        lg.gain.setValueAtTime(0, t); lg.gain.setValueAtTime(0, t + 0.28); lg.gain.linearRampToValueAtTime(prof * (0.75 + fv * 0.5), t + Math.min(1.1, longa * 0.6));
+        lfo.connect(lg); lfo.start(t); this.lfo = lfo; this.lfoG = lg;
+      }
       this.fontes = []; this.fim = null; this.ate = t;
-      this.seg(t, 0, false);
+      // legato: começa depois do ataque da gravação; portamento: escorrega da nota anterior
+      this.seg(t, leg ? Math.min(0.09, this.buf.duration * 0.1) : 0, false, leg && opc.legato.rateDe ? opc.legato.rateDe : null);
       if (fim != null) this.soltar(fim);
     }
-    seg(t, off, fade) {
+    seg(t, off, fade, rateDe) {
       const a = this.a, s = a.createBufferSource(), g = a.createGain();
-      s.buffer = this.buf; s.playbackRate.value = this.rate; s.connect(g); g.connect(this.out);
+      s.buffer = this.buf; s.connect(g); g.connect(this.out);
+      if (rateDe) { s.playbackRate.setValueAtTime(rateDe, t); s.playbackRate.setValueAtTime(rateDe, t + 0.015); s.playbackRate.exponentialRampToValueAtTime(this.rate, t + 0.11); }
+      else s.playbackRate.value = this.rate;
+      if (this.lfoG && s.detune) this.lfoG.connect(s.detune);
       const real = Math.max(0.1, (this.buf.duration - 0.3 - off) / this.rate);
       if (fade) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + XF); } else g.gain.value = 1;
       if (this.sust) { g.gain.setValueAtTime(1, t + real - XF); g.gain.linearRampToValueAtTime(0, t + real); }
@@ -277,7 +360,6 @@ const OV = (() => {
     estender(ate) {
       if (!this.ok || !this.sust) return;
       const lim = this.fim != null ? Math.min(ate, this.fim) : ate; let n = 0;
-      // cada emenda começa num ponto um pouco diferente, pra não soar repetido
       while (this.ate < lim && n++ < 60) this.seg(this.ate, this.iniLoop * (0.85 + Math.random() * 0.3), true);
     }
     soltar(t) {
@@ -285,7 +367,18 @@ const OV = (() => {
       t = Math.max(t, this.a.currentTime); this.fim = t;
       this.estender(t + 0.05);
       const g = this.out.gain; g.cancelScheduledValues(t); g.setTargetAtTime(0.0001, t, this.rel / 3.5);
-      for (const s of this.fontes) try { s.stop(t + this.rel * 1.6 + 0.05); } catch {}
+      const acaba = t + this.rel * 1.6 + 0.05;
+      for (const s of this.fontes) try { s.stop(acaba); } catch {}
+      if (this.lfo) try { this.lfo.stop(acaba); } catch {}
+    }
+    // legato: a nota seguinte já começou, esta some por baixo dela (rápido, sem buraco)
+    cortar(t) {
+      if (!this.ok) return;
+      const g = this.out.gain; g.cancelScheduledValues(t); g.setTargetAtTime(0.0001, t + 0.02, 0.035);
+      const acaba = t + 0.25;
+      for (const s of this.fontes) try { s.stop(acaba); } catch {}
+      if (this.lfo) try { this.lfo.stop(acaba); } catch {}
+      this.fim = t;
     }
   }
 
@@ -331,7 +424,11 @@ const OV = (() => {
       const r = rng(sem, k, ci, strId(c.tipo)), en = 0.55 + 0.45 * t;
       const v = x => Math.round(Math.max(20, Math.min(127, x * en * (0.88 + r() * 0.2))));
       const oit = c.oit + ((c.tipo === 'melodia' || c.tipo === 'arpejo') && br > 0.8 ? 1 : 0) + (c.tipo === 'pad' && br < 0.2 ? -1 : 0);
-      const add = (n, b, d, vel) => { if (INST[c.inst]) out.push([c.inst, encaixa(c.inst, n), b, d, v(vel), ci]); };
+      const add = (n, b, d, vel, op) => { if (INST[c.inst]) out.push([c.inst, encaixa(c.inst, n), b, d, v(vel), ci, op]); };
+      const sustenta = INST[c.inst] && INST[c.inst][4];
+      // dobra em oitava (o som "de cinema" quando a música cresce): só se a oitava de baixo cabe no instrumento
+      const dobra = (n, b, d, vel, op) => { const nn = encaixa(c.inst, n); if (INST[c.inst] && nn - 12 >= INST[c.inst][0]) out.push([c.inst, nn - 12, b, d, v(vel * 0.78), ci, op]); };
+      const dobrando = t > 0.72 && ['cordas', 'madeiras', 'metais', 'vozes'].includes(INST[c.inst] && INST[c.inst][3]);
       const durAc = B * m.porAcorde;
       switch (c.tipo) {
         case 'drone':
@@ -340,11 +437,17 @@ const OV = (() => {
           if (c.quinta) add(grau(m, g0 + 4, oit), 0, durAc + 0.3, 70);
           if (c.cluster && t > 0.3) add(grau(m, g0, oit) + 1, 0, durAc + 0.3, 55);
           break;
-        case 'pad':
+        case 'pad': {
           if (!novoAcorde) break;
-          for (const gg of tri(0)) add(grau(m, gg, oit), 0, durAc + 0.4, 72);
+          // às vezes a terça chega atrasada: a quarta segura e resolve (o "suspiro" 4-3 que dá saudade)
+          const sus = t > 0.35 && B >= 3 && r() < 0.35;
+          for (const gg of tri(0)) {
+            if (sus && gg === g0 + 2) { const meio = Math.min(B, 2); add(grau(m, g0 + 3, oit), 0, meio + 0.05, 74); add(grau(m, gg, oit), meio, durAc - meio + 0.4, 70); continue; }
+            add(grau(m, gg, oit), 0, durAc + 0.4, 72, { respira: 1.4 });
+          }
           if (c.cluster) add(grau(m, g0, oit) + 1, 0, durAc + 0.4, 55);
           break;
+        }
         case 'tremolo':
           if (!novoAcorde) break;
           add(grau(m, g0 + 4, oit), 0, durAc + 0.3, 70);
@@ -382,6 +485,11 @@ const OV = (() => {
             add(grau(m, gg, oit), b, c.longo ? B : 0.9, b === 0 ? 100 : 82);
           }
           if (e > 0.7 && r() < 0.5) add(grau(m, g0 + 4, oit), B - 0.5, 0.45, 80);
+          // o baixo "anda" até o próximo acorde: nota vizinha no último tempo
+          else if (k % m.porAcorde === m.porAcorde - 1 && r() < 0.4 && !c.longo) {
+            const prox = m.prog[Math.floor((k + 1) / m.porAcorde) % m.prog.length];
+            if (prox !== g0) add(grau(m, prox + (prox > g0 ? -1 : 1), oit), B - 1, 0.95, 78);
+          }
           break;
         case 'pulso': {
           if (c.coracao) { add(grau(m, g0, oit), 0, 1, 105); add(grau(m, g0, oit), 0.4, 1, 80); if (t > 0.85) { add(grau(m, g0, oit), 2, 1, 100); add(grau(m, g0, oit), 2.4, 1, 76); } break; }
@@ -426,26 +534,58 @@ const OV = (() => {
             if (v === 'invertido') gg = g1 - (g - g1) + gAc;
             if (c.resposta) gg += 2;
             const oitX = (v === 'oitava' ? 1 : 0) + (c.desloca || 0);
-            add(grau(m, gg, oit + oitX), bAbs - ini, Math.max(0.3, d0 * aum * (INST[c.inst] && INST[c.inst][4] ? 1.04 : 0.9)), 96);
+            const fimMotivo = b0 + d0 >= Math.max(...mot.map(x => x[0] + x[1])) - 0.01;
+            const dd = Math.max(0.3, d0 * aum * (sustenta ? (fimMotivo ? 1.5 : 1.04) : 0.9)), op = fimMotivo && sustenta ? { respira: 1.8 } : undefined;
+            add(grau(m, gg, oit + oitX), bAbs - ini, dd, fimMotivo ? 84 : 96, op);
+            if (dobrando && !c.resposta) dobra(grau(m, gg, oit + oitX), bAbs - ini, dd, 96, op);
           }
           break;
         }
         case 'melodia': {
-          // frases de 2 compassos: pergunta e resposta, às vezes descansa
-          const fr = Math.floor(k / 2), rf = rng(sem, fr, ci, 991), toca = rf() < (c.dens || 0.5) * (0.6 + 0.4 * t) + 0.15;
+          // Frase de 4 compassos (pergunta em 2, resposta em 2). A melodia sobe até um ponto alto perto do
+          // 3º compasso e volta; a pergunta termina suspensa numa nota do acorde, a resposta repousa na tônica.
+          // O ritmo do 1º compasso volta no 3º (é isso que faz a frase parecer "a mesma ideia").
+          const fr = Math.floor(k / 4), q = k % 4, rf = rng(sem, fr, ci, 991);
+          const toca = rf() < (c.dens || 0.5) * (0.6 + 0.4 * t) + 0.2;
           if (!toca) break;
-          const meio = k % 2;
           const ritmos = c.longa ? [[0, 2], [0, 1.5, 3], [0, 3], [0, 1, 2]] : (e > 0.7 ? [[0, 0.5, 1, 1.5, 2, 2.5, 3], [0, 0.5, 1, 2, 2.5, 3, 3.5], [0, 0.75, 1.5, 2, 3]] : [[0, 1, 2, 3], [0, 0.5, 1, 2, 3], [0, 1.5, 2, 3], [0, 0.5, 1, 1.5, 2, 3], [0, 2, 2.5, 3]]);
-          const rit = ritmos[Math.floor(rf() * ritmos.length)].filter(b => b < B);
-          let gg = g0 + [0, 2, 4][Math.floor(rf() * 3)] + 7;
-          for (let i = 0; i < meio * rit.length; i++) gg += [-2, -1, -1, 1, 1, 2][Math.floor(rf() * 6)];
+          const ritA = ritmos[Math.floor(rf() * ritmos.length)], ritB = ritmos[Math.floor(rf() * ritmos.length)];
+          const cad = c.longa ? [0] : [0, B >= 4 ? 2 : 1];
+          let rit = (q === 0 || q === 2 ? ritA : q === 1 ? ritB : cad).filter(b => b < B);
+          const centro = 7, pico = centro + 3 + Math.floor(rf() * 3), base = rf() < 0.5 ? 0 : 2;
+          const tons = [g0, g0 + 2, g0 + 4];
+          const perto = x => { let mlh = x, d = 99; for (let o = -14; o <= 14; o += 7) for (const tt of tons) { const y = tt + o; if (Math.abs(y - x) < d) { d = Math.abs(y - x); mlh = y; } } return mlh; };
+          let ant = null;
           rit.forEach((b, i) => {
-            const ult = i === rit.length - 1;
-            if (ult && meio === 1) gg = g0 + 7 + (rf() < 0.5 ? 0 : 2);
-            else if (i) gg += [-2, -1, -1, 1, 1, 2][Math.floor(r() * 6)];
+            const ult = i === rit.length - 1, pos = (q * B + b) / (4 * B);
+            // arco: sobe até ~60% da frase, desce até o fim
+            const alvo = centro + base + (pos < 0.6 ? pos / 0.6 : (1 - pos) / 0.4) * (pico - centro - base);
+            let gg = Math.round(alvo);
+            const forte = b === 0 || b === B / 2 || b % 1 === 0 && B % 2 === 1 && b === 1;
+            if (forte || ult) gg = perto(gg); // tempo forte: nota do acorde
+            else if (ant != null && Math.abs(gg - ant) > 2) gg = ant + Math.sign(gg - ant) * 2; // tempo fraco: anda por grau
+            if (ult && q === 3) gg = perto(centro); // repousa perto do centro
+            if (ant === gg && !forte && r() < 0.6) gg += r() < 0.5 ? 1 : -1;
+            ant = gg;
             const prox = ult ? B : rit[i + 1];
-            // em instrumento que sustenta, a nota emenda na próxima (legato); em dedilhado, solta um pouquinho antes
-            add(grau(m, gg, oit), b, Math.max(0.4, (prox - b) * (INST[c.inst] && INST[c.inst][4] ? 1.06 : 0.9)), ult ? 82 : 92 - i * 3);
+            let d = (prox - b) * (sustenta ? 1.06 : 0.9);
+            // força segue o desenho: mais alto mais forte, tempo forte um pouco mais, final mais suave
+            let vel = 82 + (gg - centro) * 3 + (forte ? 6 : 0) - i * 1.5;
+            const op = {};
+            if (ult) {
+              vel = q === 3 ? 72 : 80;
+              // a última nota da frase segura e vai esvaindo por cima do respiro, em vez de parar seco
+              if (sustenta) { d = (B - b) + B * (q === 3 ? 0.9 : 0.35); op.respira = q === 3 ? 2.2 : 1.1; }
+            }
+            // apojatura: no começo do 2º e do 4º compasso, uma nota de fora do acorde que "dói" e resolve descendo
+            if (i === 0 && (q === 1 || q === 3) && t > 0.3 && sustenta && rf() < 0.45 && prox - b >= 1) {
+              const meia = (prox - b) / 2;
+              add(grau(m, gg + 1, oit), b, meia * 1.05, vel + 8); if (dobrando) dobra(grau(m, gg + 1, oit), b, meia * 1.05, vel + 8);
+              add(grau(m, gg, oit), b + meia, d - meia, vel - 6, op); if (dobrando) dobra(grau(m, gg, oit), b + meia, d - meia, vel - 6, op);
+              return;
+            }
+            add(grau(m, gg, oit), b, Math.max(0.4, d), vel, op);
+            if (dobrando) dobra(grau(m, gg, oit), b, Math.max(0.4, d), vel, op);
           });
           break;
         }
@@ -453,6 +593,10 @@ const OV = (() => {
     });
     return out;
   }
+
+  // saturação suave (tanh): quase linear no volume normal, arredonda os picos como fita
+  let CURVA = null;
+  function curvaFita() { if (CURVA) return CURVA; const n = 2048; CURVA = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; CURVA[i] = Math.tanh(x * 1.25) / Math.tanh(1.25); } return CURVA; }
 
   /* ---------- o motor ---------- */
   const ADIANTE = 1.2;
@@ -464,7 +608,14 @@ const OV = (() => {
       this.lim = ctx.createDynamicsCompressor();
       this.lim.threshold.value = -4; this.lim.knee.value = 2; this.lim.ratio.value = 20; this.lim.attack.value = 0.002; this.lim.release.value = 0.12;
       this.saida = ctx.createGain();
-      this.mix.connect(this.lim); this.lim.connect(this.saida); this.saida.connect(destino);
+      // a cadeia de mixagem de estúdio: tira o embolado dos médios-graves, dá ar em cima, um tiquinho de saturação de fita
+      const eq = (tipo, f, g, q) => { const b = ctx.createBiquadFilter(); b.type = tipo; b.frequency.value = f; b.gain.value = g; if (q) b.Q.value = q; return b; };
+      const graves = eq('lowshelf', 95, 1.2), barro = eq('peaking', 320, -1.6, 0.9), ar = eq('highshelf', 9500, 1.4);
+      const fita = ctx.createWaveShaper(); fita.curve = curvaFita(); fita.oversample = '2x';
+      const pre = ctx.createGain(), pos = ctx.createGain(); pre.gain.value = 0.85; pos.gain.value = 0.88; // (sai ~2,5 dB mais baixo: o legato e as dobras somam volume)
+      this.mix.connect(graves); graves.connect(barro); barro.connect(ar); ar.connect(pre); pre.connect(fita); fita.connect(pos); pos.connect(this.lim);
+      this.lim.connect(this.saida); this.saida.connect(destino);
+      this.legatos = new WeakMap(); // destino -> instrumento -> última nota (pra ligar as notas de uma frase)
       this.filtro = ctx.createBiquadFilter(); this.filtro.type = 'lowpass'; this.filtro.Q.value = 0.5; this.filtro.connect(this.mix);
       this.p = { tensao: 0.3, energia: 0.5, brilho: 0.6, mudas: new Set() };
       this.musica = null; this.bus = null; this.camadas = {}; this.k = 0; this.proxT = 0; this.timer = 0;
@@ -484,7 +635,12 @@ const OV = (() => {
       this.musica = m; this.semente = semente >>> 0 || 1; this.eletro = m.camadas.some(c => c.tipo === 'bateria' && c.estilo === 'eletro'); this.k = 0; this.parando = null; this.pads = [];
       this.bus = barramento(a, this.filtro, m.ganho || 1, m.sala != null ? m.sala : 0.27);
       this.camadas = {};
-      m.camadas.forEach((c, ci) => { const g = a.createGain(); g.gain.value = (c.vol || 0.5) * nivel(c, this.p.tensao); g.connect(this.bus.entrada); this.camadas[ci] = g; });
+      m.camadas.forEach((c, ci) => {
+        const g = a.createGain(), v = (c.vol || 0.5) * nivel(c, this.p.tensao); g.gain.value = v; g.connect(this.bus.entrada);
+        // o eco de quem está no fundo do palco passa por aqui: calar a camada cala o eco dela também
+        const e = a.createGain(); e.gain.value = v; e.connect(this.bus.envio); g.envioBus = e; g.envioG = e;
+        this.camadas[ci] = g;
+      });
       this.proxT = quando != null ? quando : a.currentTime + 0.15;
       this.emite({ tipo: 'musica', musica: m, semente: this.semente });
       if (!this.offline) { clearInterval(this.timer); this.timer = setInterval(() => this.tick(), 90); this.tick(); }
@@ -507,7 +663,7 @@ const OV = (() => {
     niveis(quando) {
       if (!this.musica) return;
       const t = this.tensaoEfetiva(), q = Math.max(this.a.currentTime, quando || 0);
-      this.musica.camadas.forEach((c, ci) => { const g = this.camadas[ci]; if (g) g.gain.setTargetAtTime(this.p.mudas.has(ci) ? 0 : (c.vol || 0.5) * nivel(c, t), q, quando ? 0.02 : 0.6); });
+      this.musica.camadas.forEach((c, ci) => { const g = this.camadas[ci]; if (!g) return; const v = this.p.mudas.has(ci) ? 0 : (c.vol || 0.5) * nivel(c, t); g.gain.setTargetAtTime(v, q, quando ? 0.02 : 0.6); if (g.envioG) g.envioG.gain.setTargetAtTime(v, q, quando ? 0.02 : 0.6); });
     }
     tensaoEfetiva() { const vir = this.pads.find(x => x.tipo === 'virada' && this.k < x.ate); return Math.min(1, this.p.tensao + (vir ? 0.25 : 0)); }
     camadaAtiva(ci) { const c = this.musica && this.musica.camadas[ci]; return !!c && !this.p.mudas.has(ci) && nivel(c, this.tensaoEfetiva()) > 0.01; }
@@ -521,10 +677,10 @@ const OV = (() => {
       else if (tipo === 'final') { this.parando = { k }; }
       this.emite({ tipo: 'pad', pad: tipo });
     }
-    camadasSilencio() { const t = this.proxT; for (const g of Object.values(this.camadas)) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0.0001, t, 0.03); } this.silAte = this.k + 1; }
+    camadasSilencio() { const t = this.proxT; for (const g of Object.values(this.camadas)) for (const x of [g.gain, g.envioG && g.envioG.gain]) if (x) { x.cancelScheduledValues(t); x.setTargetAtTime(0.0001, t, 0.03); } this.silAte = this.k + 1; }
     preparaGolpe(k, semPrato) { this.golpes = this.golpes || []; this.golpes.push({ k, semPrato }); }
 
-    agendarNota(inst, n, quando, dur, vel, dest, ci, orig, art) {
+    agendarNota(inst, n, quando, dur, vel, dest, ci, orig, art, opc) {
       const a = this.a;
       if (inst.startsWith('bateria:')) {
         // bumbo e caixa gravados (de orquestra); chimbal e bateria eletrônica sintetizados
@@ -534,8 +690,27 @@ const OV = (() => {
       if (!pronto(inst)) return;
       // articulação: nota curta de corda, metal ou madeira sai em spiccato/staccato
       if (!art) art = dur < 0.34 && INST[inst][4] && temArt(inst, 'curto') ? 'curto' : 'sus';
-      const v = new Voz(a, dest, inst, n, quando, vel, quando + dur, art);
-      if (v.ok) { v.estender(quando + dur + 0.1); this.emite({ tipo: 'nota', inst, n, t: quando, dur, vel, ci, orig }); }
+      opc = opc || {};
+      // legato: se a nota anterior do mesmo instrumento neste destino acaba bem quando esta começa
+      // (e não está segurando por baixo, como num acorde), elas se emendam
+      let mapa = this.legatos.get(dest); if (!mapa) { mapa = new Map(); this.legatos.set(dest, mapa); }
+      const ant = mapa.get(inst), fam = INST[inst][3];
+      if (ant && Math.abs(quando - ant.t) < 0.025) ant.acorde = true;
+      else if (ant && !ant.acorde && art === 'sus' && INST[inst][4] && ant.voz.ok && ant.voz.sust && quando > ant.t + 0.08 && quando >= ant.fim - 0.14 && quando <= ant.fim + 0.07 && opc.legato !== false) {
+        const salto = n - ant.n;
+        // portamento só em corda e voz, em saltos de terça a oitava, e nem sempre (músico escolhe onde escorregar)
+        const escorrega = (fam === 'cordas' || fam === 'vozes') && Math.abs(salto) >= 3 && Math.abs(salto) <= 12 && Math.random() < (Math.abs(salto) >= 5 ? 0.45 : 0.2);
+        opc = Object.assign({}, opc, { legato: { rateDe: escorrega ? ant.voz.rate * Math.pow(2, 0) : null } });
+        if (escorrega) opc.legato.salto = salto;
+        ant.voz.cortar(quando + 0.03);
+      }
+      const v = new Voz(a, dest, inst, n, quando, vel, quando + dur, art, opc);
+      if (v.ok) {
+        // portamento: a nota nova começa na altura da anterior e escorrega até a sua
+        if (opc.legato && opc.legato.salto) { const s0 = v.fontes[0]; if (s0) { const de = v.rate / Math.pow(2, opc.legato.salto / 12); s0.playbackRate.cancelScheduledValues(quando); s0.playbackRate.setValueAtTime(de, quando); s0.playbackRate.setValueAtTime(de, quando + 0.02); s0.playbackRate.exponentialRampToValueAtTime(v.rate, quando + 0.12); } }
+        v.estender(quando + dur + 0.1); mapa.set(inst, { voz: v, t: quando, fim: quando + dur, n, acorde: false });
+        this.emite({ tipo: 'nota', inst, n, t: quando, dur, vel, ci, orig });
+      }
     }
     // o "golpe" que abre a virada e a volta do silêncio: prato ao contrário chegando + golpe de orquestra + tímpano
     golpe(t0, semPrato) {
@@ -554,7 +729,12 @@ const OV = (() => {
     agendarAte(ate) {
       const m = this.musica; if (!m || !this.bus) return;
       while (this.proxT < ate) {
-        const k = this.k, ini = this.proxT, beat = 60 / this.bpm, dur = m.comp * beat;
+        const k = this.k, ini = this.proxT;
+        // rubato: o último compasso de cada frase de 8 segura um pouquinho (no tempo real; no loop pra jogo não, que precisa fechar exato)
+        const segura = !this.offline && k % 8 === 7 ? 1.045 : 1;
+        const beat = 60 / this.bpm * segura, dur = m.comp * beat;
+        // a frase respira: em 8 compassos a música cresce até o 6º e relaxa (uns 2 dB pra cada lado)
+        if (this.bus && this.bus.entrada) { const f = x => 0.84 + 0.16 * Math.sin(Math.PI * Math.min(1, x / 0.72) * 0.5) * (x <= 0.72 ? 1 : Math.max(0, 1 - (x - 0.72) / 0.28 * 0.6)); this.bus.entrada.gain.linearRampToValueAtTime(f(((k % 8) + 1) / 8), ini + dur); }
         const p = { ...this.p, tensao: this.tensaoEfetiva() };
         for (const g of (this.golpes || []).filter(x => x.k === k)) this.golpe(ini, g.semPrato);
         this.golpes = (this.golpes || []).filter(x => x.k > k);
@@ -562,12 +742,12 @@ const OV = (() => {
         if (this.silAte != null && k >= this.silAte) { this.silAte = null; this.niveis(ini); }
         if (this.parando) { this.finaliza(ini, beat); return; }
         if (!sil) {
-          for (const [inst, n, b, d, vel, ci] of compasso(m, this.semente, k, p)) {
+          for (const [inst, n, b, d, vel, ci, op] of compasso(m, this.semente, k, p)) {
             // ninguém toca exatamente no grid: alguns milissegundos pra frente ou pra trás (menos na percussão)
             const tipo = m.camadas[ci] && m.camadas[ci].tipo, solto = tipo === 'bateria' || tipo === 'pulso' ? 0.004 : tipo === 'pad' || tipo === 'drone' ? 0.03 : 0.014;
-            const quando = ini + b * beat + (b === 0 && tipo !== 'pad' ? 0 : (Math.random() - 0.5) * solto);
+            const quando = Math.max(0, ini + b * beat + (b === 0 && tipo !== 'pad' ? 0 : (Math.random() - 0.5) * solto)); // (o loop pra jogo começa no 0: nada pode cair antes)
             if (quando < this.a.currentTime + 0.01 && !this.offline) continue;
-            this.agendarNota(inst, n, quando, d * beat, vel, this.camadas[ci], ci);
+            this.agendarNota(inst, n, quando, d * beat, vel, this.camadas[ci], ci, null, null, op);
           }
         }
         this.emite({ tipo: 'compasso', k, t: ini, dur, acorde: m.prog[Math.floor(k / m.porAcorde) % m.prog.length] });
@@ -646,6 +826,6 @@ const OV = (() => {
     return { buf: out, dur, bpm };
   }
 
-  return { impulso, GANHO_BASE, INST, FAMILIAS, MODOS, NOMES_MODO, NOTAS, nomeInst, carregaInst, pronto, instsDe, Motor, compasso, grau, naEscala, renderizarLoop, rng, hash, BATERIAS, set base(v) { BASE = v; } };
+  return { registraBanco, removeBanco, impulso, defineSala, SALAS, get sala() { return SALA; }, GANHO_BASE, INST, FAMILIAS, MODOS, NOMES_MODO, NOTAS, nomeInst, carregaInst, pronto, instsDe, Motor, compasso, grau, naEscala, renderizarLoop, rng, hash, BATERIAS, set base(v) { BASE = v; } };
 })();
 if (typeof module !== 'undefined') module.exports = OV;

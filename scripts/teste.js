@@ -37,11 +37,12 @@ assert.strictEqual(volta.notas.length, 3); assert.deepStrictEqual(volta.insts.so
   // acorde com durações diferentes vira um acorde só; nota que invade a próxima é cortada; nada passa da barra
   const p = P.deNotas([{ inst: 'flute', n: 72, t: 0, dur: 0.6 }, { inst: 'flute', n: 76, t: 0, dur: 0.3 }, { inst: 'flute', n: 74, t: 0.3, dur: 5 }], { bpm: 100 });
   const ns = p.pautas[0].notas.map(x => [x.t, x.d, x.n]);
-  assert.deepStrictEqual(ns, [[0, 2, 72], [0, 2, 76], [2, 12, 74]], 'regras da pauta: ' + JSON.stringify(ns));
-  p.armadura = -1; p.pautas[0].notas.push({ t: 16, d: 4, n: 70 });
+  assert.deepStrictEqual(ns, [[0, 2, 72], [0, 2, 76], [2, 33, 74]], 'regras da pauta: ' + JSON.stringify(ns)); // a nota longa atravessa a barra (ligadura)
+  p.armadura = -1; p.pautas[0].notas.push({ t: 48, d: 4, n: 70 }); p.compassos = 4;
   const xml = P.musicXML(p);
   assert(xml.includes('<fifths>-1</fifths>') && xml.includes('<step>B</step><alter>-1</alter>'), 'MusicXML sem a armadura/bemol');
-  assert(!/<accidental>flat<\/accidental>/.test(xml.split('<measure number="2">')[1]), 'Si bemol em Fá maior não leva acidente');
+  assert(!/<accidental>flat<\/accidental>/.test(xml.split('<measure number="4">')[1]), 'Si bemol em Fá maior não leva acidente');
+  assert((xml.match(/<tie type="start"\/>/g) || []).length >= 2 && xml.includes('<tied type="stop"/>'), 'a nota longa sai ligada no MusicXML');
 }
 console.log('tudo certo: ' + notas + ' notas compostas, ' + Object.keys(OV.INST).length + ' instrumentos');
 process.exit(0);

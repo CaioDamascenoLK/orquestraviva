@@ -86,7 +86,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 /* menus */
 .menu-btn{position:relative}
 .menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:220px;background:var(--painel2);border:1px solid var(--linha2);border-radius:10px;padding:5px;box-shadow:0 16px 40px -12px rgba(0,0,0,.7);display:flex;flex-direction:column}
-.menu.menu-larga{min-width:280px;padding:12px}
+.menu.menu-larga{min-width:300px;padding:12px;gap:10px}
 .menu button,.menu-ctx button{border:0;background:none;text-align:left;padding:7px 10px;border-radius:6px;color:var(--texto)}
 .menu button:hover:not(:disabled),.menu-ctx button:hover:not(:disabled){background:var(--painel3)}
 .menu hr{border:0;border-top:1px solid var(--linha);margin:4px 2px}
@@ -263,6 +263,8 @@ details p{margin-top:8px;line-height:1.6}
 #pt-svg .chave{stroke:#16181c;stroke-width:3;fill:none}
 #pt-svg .haste{stroke:#16181c;stroke-width:1.15}
 #pt-svg .viga{fill:#16181c}
+#pt-svg .ligadura{fill:#16181c}
+#pt-svg .ligadura.sel{fill:#2f6ce0}
 #pt-svg .pausa{fill:#16181c}
 #pt-svg .titulo{font:600 28px Georgia,"Times New Roman",serif;fill:#16181c}
 #pt-svg .autor{font:italic 14px Georgia,serif;fill:#3b3e44}
@@ -368,3 +370,10 @@ details p{margin-top:8px;line-height:1.6}
   .pad{flex:1;height:54px}
   .ed-painel{width:250px}
 }
+
+.menu-larga hr{border:0;border-top:1px solid var(--linha,#2a2d33);margin:4px 0}
+.bancos-lista{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
+.bancos-lista:empty{display:none}
+.banco{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;font-size:12.5px}
+.banco b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.banco select{font-size:12px;padding:3px 6px}

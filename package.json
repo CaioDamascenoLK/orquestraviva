@@ -1,7 +1,7 @@
 {
   "name": "orquestra-viva",
   "productName": "Orquestra Viva",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Orquestra procedural com instrumentos gravados: compõe, toca ao vivo, grava, toca MIDI e exporta loops pra jogos.",
   "author": "Caio Damasceno de Carvalho",
   "main": "electron/main.js",

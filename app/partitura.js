@@ -104,11 +104,9 @@ const PARTITURA = (() => {
     for (let i = 0; i < grupos.length; i++) {
       const g = grupos[i], prox = grupos[i + 1];
       let d = Math.min(...g.ns.map(x => x.d));
-      d = Math.min(d, (Math.floor(g.t / T) + 1) * T - g.t);
       if (prox) d = Math.min(d, prox.t - g.t);
-      // só durações que existem na escrita (com ponto no máximo)
-      while (d > 1 && !valida(d)) d--;
-      for (const x of g.ns) x.d = Math.max(1, d);
+      void T; // a nota pode atravessar a barra: no desenho ela vira notas ligadas
+      for (const x of g.ns) x.d = Math.max(1, Math.round(d));
     }
   }
   const normalizaTudo = () => E.p.pautas.forEach(normaliza);
@@ -118,8 +116,7 @@ const PARTITURA = (() => {
   }
   // escreve uma nota (ou acorde) por cima do que estiver no caminho, como no MuseScore
   function escreve(pi, t, n, d, e) {
-    const pt = E.p.pautas[pi], T = tc();
-    d = Math.min(d, (Math.floor(t / T) + 1) * T - t);
+    const pt = E.p.pautas[pi];
     const mesmo = pt.notas.filter(x => x.t === t);
     if (mesmo.some(x => x.n === n)) return mesmo.find(x => x.n === n);
     // acorde se já tem nota começando aqui; senão apaga o que começa dentro e encurta o que estava soando
@@ -138,6 +135,27 @@ const PARTITURA = (() => {
   }
 
   /* =================== LAYOUT =================== */
+  // uma nota de qualquer duração vira figuras escritas ligadas: corta na barra e, dentro do compasso,
+  // em figuras que existem (de preferência começando no tempo)
+  function pedacos(x) {
+    const T = tc(), out = []; let t = x.t; const fim = x.t + x.d;
+    while (t < fim) {
+      const barra = (Math.floor(t / T) + 1) * T, ate = Math.min(fim, barra);
+      let r = t;
+      while (r < ate) {
+        let v;
+        // fora do tempo: completa até o próximo tempo primeiro (escrita "limpa", como se aprende)
+        if (r % 4 && ate - r > (4 - r % 4)) v = figuras(4 - r % 4)[0];
+        else v = figuras(ate - r)[0];
+        out.push({ t: r, d: v }); r += v;
+      }
+      t = ate;
+    }
+    out.forEach((q, i) => { q.i = i; q.primeiro = i === 0; q.ultimo = i === out.length - 1; q.x = x; });
+    return out;
+  }
+  let PED = new Map();
+  const pedDe = x => { let l = PED.get(x); if (!l || l.d !== x.d || l.t !== x.t) { l = pedacos(x); l.d = x.d; l.t = x.t; PED.set(x, l); } return l; };
   // pausas de uma pauta num compasso: [{ t, d, inteira }]
   function pausasDe(pt, c) {
     const T = tc(), ini = c * T, fim = ini + T, out = [];
@@ -163,7 +181,7 @@ const PARTITURA = (() => {
   function acidentesDe(pt, c) {
     const T = tc(), ini = c * T, fim = ini + T, k = E.p.armadura || 0, arm = alteraArmadura(k), estado = new Map(), out = new Map();
     for (const x of pt.notas) {
-      if (x.t < ini || x.t >= fim) continue;
+      if (x.t < ini || x.t >= fim) continue; // nota que só passa por aqui ligada não leva acidente
       const g = grafia(x.n, x.e, k), chave = g.dd, atual = estado.has(chave) ? estado.get(chave) : arm[g.letra];
       out.set(x, g.alt !== atual ? (g.alt === 1 ? G.sust : g.alt === -1 ? G.bemol : G.bequadro) : null);
       estado.set(chave, g.alt);
@@ -180,7 +198,11 @@ const PARTITURA = (() => {
       p.pautas.forEach((pt, pi) => {
         const ps = pausasDe(pt, c); pausas[pi] = ps; for (const r of ps) if (!r.inteira) cols.add(r.t - ini);
         const ac = acidentesDe(pt, c); acids[pi] = ac;
-        for (const x of pt.notas) if (x.t >= ini && x.t < ini + T) { cols.add(x.t - ini); if (ac.get(x)) comAcid.add(x.t - ini); }
+        for (const x of pt.notas) {
+          if (x.t >= ini + T || x.t + x.d <= ini) continue;
+          for (const q of pedDe(x)) if (q.t >= ini && q.t < ini + T) cols.add(q.t - ini);
+          if (x.t >= ini && ac.get(x)) comAcid.add(x.t - ini);
+        }
       });
       const lista = [...cols].sort((a, b) => a - b), ws = lista.map((t, i) => larguraCol((lista[i + 1] ?? T) - t) + (comAcid.has(t) ? 11 : 0));
       med.push({ c, ini, cols: lista, ws, comAcid, pausas, acids, nat: 14 + ws.reduce((a, b) => a + b, 0) });
@@ -211,7 +233,7 @@ const PARTITURA = (() => {
         const base = BASE[pt.clave], c0 = s.ms[0].c, c1 = s.ms[s.ms.length - 1].c;
         let cima = 2.6 * SP, baixo = 2.6 * SP;
         for (const x of pt.notas) {
-          const c = Math.floor(x.t / T); if (c < c0 || c > c1) continue;
+          const c = Math.floor(x.t / T), cf = Math.floor((x.t + x.d - 1) / T); if (cf < c0 || c > c1) continue;
           const dd = grafia(x.n, x.e, p.armadura).dd, off = (dd - base) * SP / 2; // acima da linha de baixo
           cima = Math.max(cima, off - ALT + 4 * SP); baixo = Math.max(baixo, -off + 4 * SP);
         }
@@ -269,7 +291,7 @@ const PARTITURA = (() => {
   function desenha() {
     if (!svg || !E.p) return;
     const p = E.p, L = E.lay = layout(), T = tc(), k = p.armadura || 0;
-    ELS.clear(); alvosNotas = [];
+    ELS.clear(); alvosNotas = []; if (PED.size > 20000) PED = new Map();
     svg.innerHTML = '';
     svg.setAttribute('viewBox', `0 0 ${LARG} ${L.altura}`);
     svg.setAttribute('width', Math.round(LARG * E.zoom)); svg.setAttribute('height', Math.round(L.altura * E.zoom));
@@ -324,8 +346,18 @@ const PARTITURA = (() => {
   function desenhaPauta(g, si, pi, s) {
     const p = E.p, pt = p.pautas[pi], T = tc(), base = BASE[pt.clave], meio = base + 4, y0 = s.y[pi], yB = y0 + ALT;
     const c0 = s.ms[0].c, c1 = s.ms[s.ms.length - 1].c;
-    const grupos = [];
-    for (const x of pt.notas) { const c = Math.floor(x.t / T); if (c < c0 || c > c1) continue; const ult = grupos[grupos.length - 1]; if (ult && ult.t === x.t) ult.ns.push(x); else grupos.push({ t: x.t, ns: [x] }); }
+    // cada nota vira os pedaços escritos (ligados); acorde = pedaços que começam juntos
+    const porT = new Map();
+    for (const x of pt.notas) {
+      if (x.t >= (c1 + 1) * T || x.t + x.d <= c0 * T) continue;
+      for (const q of pedDe(x)) {
+        const c = Math.floor(q.t / T); if (c < c0 || c > c1) continue;
+        let gr = porT.get(q.t); if (!gr) { gr = { t: q.t, d: q.d, ns: [], qs: [] }; porT.set(q.t, gr); }
+        gr.ns.push(x); gr.qs.push(q); gr.d = Math.min(gr.d, q.d);
+      }
+    }
+    const grupos = [...porT.values()].sort((a, b) => a.t - b.t);
+    const posPedaco = new Map(); // pedaço -> {x, y} (pras ligaduras)
     // pausas
     for (const m of s.ms) for (const r of E.lay.med[m.c].pausas[pi]) {
       if (r.inteira) { gl(g, m.x0 + m.larg / 2 - CAB / 2, y0 + SP, G.pInt, 'g pausa'); continue; }
@@ -336,10 +368,10 @@ const PARTITURA = (() => {
     // colcheias e semicolcheias ligadas por barra dentro de cada tempo
     const barras = []; let atual = null;
     for (const gr of grupos) {
-      const f = baseFig(gr.ns[0].d), tempo = Math.floor(gr.t / 4);
+      const f = baseFig(gr.d), tempo = Math.floor(gr.t / 4);
       if (f <= 2) {
-        if (atual && atual.tempo === tempo && atual.fim === gr.t) { atual.gs.push(gr); atual.fim = gr.t + gr.ns[0].d; }
-        else { atual = { tempo, fim: gr.t + gr.ns[0].d, gs: [gr] }; barras.push(atual); }
+        if (atual && atual.tempo === tempo && atual.fim === gr.t) { atual.gs.push(gr); atual.fim = gr.t + gr.d; }
+        else { atual = { tempo, fim: gr.t + gr.d, gs: [gr] }; barras.push(atual); }
       } else atual = null;
     }
     const emBarra = new Map();
@@ -349,7 +381,7 @@ const PARTITURA = (() => {
       for (const gr of b.gs) emBarra.set(gr, b);
     }
     for (const gr of grupos) {
-      const d = gr.ns[0].d, fig = baseFig(d), xBase = xDe(gr.t), ac = E.lay.med[Math.floor(gr.t / T)].acids[pi];
+      const d = gr.d, fig = baseFig(d), xBase = xDe(gr.t), ac = E.lay.med[Math.floor(gr.t / T)].acids[pi];
       const ds = gr.ns.map(x => grafia(x.n, x.e, p.armadura).dd), media = ds.reduce((a, v) => a + v, 0) / ds.length;
       const barra = emBarra.get(gr), dir = fig === 16 ? null : barra ? barra.dir : (media >= meio ? 'baixo' : 'cima');
       const ordem = ds.map((dd, i) => [dd, i]).sort((a, b) => a[0] - b[0]), desloca = new Set();
@@ -360,12 +392,14 @@ const PARTITURA = (() => {
         const dd = ds[i], y = ys[i], xn = xBase + (desloca.has(i) ? (dir === 'baixo' ? -CAB : CAB) : 0);
         for (let l = base - 2; l >= dd; l -= 2) el('line', { x1: xn - 0.4 * SP, x2: xn + CAB + 0.4 * SP, y1: yB - (l - base) * SP / 2, y2: yB - (l - base) * SP / 2, class: 'linha sup' }, g);
         for (let l = base + 10; l <= dd; l += 2) el('line', { x1: xn - 0.4 * SP, x2: xn + CAB + 0.4 * SP, y1: yB - (l - base) * SP / 2, y2: yB - (l - base) * SP / 2, class: 'linha sup' }, g);
-        const a = ac.get(x);
+        const q = gr.qs[i], a = q.primeiro ? ac.get(x) : null;
         if (a) { gl(g, xBase - 1.25 * SP - (nAcid % 2) * 0.9 * SP - (desloca.size && dir === 'baixo' ? CAB : 0), y, a, 'g acid' + (E.sel.has(x) ? ' sel' : '')); nAcid++; }
         const cab = gl(g, xn, y, fig === 16 ? G.inteira : fig === 8 ? G.minima : G.preta, 'g cabeca' + (E.sel.has(x) ? ' sel' : ''));
-        ELS.set(x, cab); alvosNotas.push({ x: xn + CAB / 2, y, nota: x, pi });
+        if (!ELS.has(x)) ELS.set(x, []); ELS.get(x).push(cab); alvosNotas.push({ x: xn + CAB / 2, y, nota: x, pi });
+        posPedaco.set(q, { x: xn, y, cima: null });
         if (pontuada(d)) gl(g, xn + CAB + 0.45 * SP, y - ((dd - base) % 2 === 0 ? SP / 2 : 0), G.ponto, 'g' + (E.sel.has(x) ? ' sel' : ''));
       });
+      for (const q of gr.qs) { const pp = posPedaco.get(q); if (pp) pp.dir = dir; }
       if (!dir) continue;
       const yTop = Math.min(...ys), yBot = Math.max(...ys), xh = dir === 'cima' ? xBase + CAB - 0.6 : xBase + 0.6;
       if (barra) { gr.haste = { xh, yTop, yBot, dir }; continue; }
@@ -391,12 +425,25 @@ const PARTITURA = (() => {
       viga(xa, xb, 0);
       // segunda barra pras semicolcheias
       b.gs.forEach((gr, i) => {
-        if (baseFig(gr.ns[0].d) !== 1) return;
+        if (baseFig(gr.d) !== 1) return;
         const prox = b.gs[i + 1], ant = b.gs[i - 1], h = hs[i];
-        if (prox && baseFig(prox.ns[0].d) === 1) viga(h.xh, hs[i + 1].xh, 1);
-        else if (!(ant && baseFig(ant.ns[0].d) === 1)) viga(prox ? h.xh : h.xh - SP, prox ? h.xh + SP : h.xh, 1);
+        if (prox && baseFig(prox.d) === 1) viga(h.xh, hs[i + 1].xh, 1);
+        else if (!(ant && baseFig(ant.d) === 1)) viga(prox ? h.xh : h.xh - SP, prox ? h.xh + SP : h.xh, 1);
       });
-      // ponto nas pontuadas já foi
+    }
+    // ligaduras de valor: do pedaço até o seguinte da mesma nota (curva do lado oposto à haste)
+    const curva = (x1, x2, y, baixo, cls) => {
+      const h = Math.min(SP * 1.1, Math.max(SP * 0.5, (x2 - x1) * 0.12)), s2 = baixo ? 1 : -1, yb = y + s2 * SP * 0.55;
+      el('path', { d: `M${x1},${yb} C${x1 + (x2 - x1) * 0.25},${yb + s2 * h} ${x2 - (x2 - x1) * 0.25},${yb + s2 * h} ${x2},${yb} C${x2 - (x2 - x1) * 0.25},${yb + s2 * (h + 1.4)} ${x1 + (x2 - x1) * 0.25},${yb + s2 * (h + 1.4)} ${x1},${yb} Z`, class: 'ligadura' + (cls || '') }, g);
+    };
+    for (const [q, pp] of posPedaco) {
+      const lista = pedDe(q.x), sel = E.sel.has(q.x) ? ' sel' : '', baixo = pp.dir !== 'baixo';
+      if (!q.ultimo) {
+        const prox = lista[q.i + 1], pn = posPedaco.get(prox);
+        if (pn) curva(pp.x + CAB + 1, pn.x - 1, pp.y, baixo, sel);
+        else curva(pp.x + CAB + 1, s.xFim - 4, pp.y, baixo, sel); // continua no próximo sistema
+      }
+      if (!q.primeiro && !posPedaco.has(lista[q.i - 1])) curva(s.ms[0].x0 - 8, pp.x - 1, pp.y, baixo, sel); // vem do sistema anterior
     }
   }
 
@@ -426,7 +473,7 @@ const PARTITURA = (() => {
     const a = E.arrasto; if (!a || a.tipo !== 'laco') return;
     el('rect', { x: Math.min(a.x0, a.x1), y: Math.min(a.y0, a.y1), width: Math.abs(a.x1 - a.x0), height: Math.abs(a.y1 - a.y0), class: 'laco' }, top);
   }
-  const acendeSel = () => { for (const [x, e] of ELS) e.classList.toggle('sel', E.sel.has(x)); };
+  const acendeSel = () => { for (const [x, es] of ELS) for (const e of es) e.classList.toggle('sel', E.sel.has(x)); };
 
   /* =================== MOUSE =================== */
   function aoApertar(ev) {
@@ -567,7 +614,7 @@ const PARTITURA = (() => {
       for (const [pi, ts] of porPauta) {
         const pt = E.p.pautas[pi];
         for (const t of ts) {
-          const T = tc(), dd = Math.min(d, (Math.floor(t / T) + 1) * T - t);
+          const dd = d;
           pt.notas = pt.notas.filter(x => !(x.t > t && x.t < t + dd));
           for (const x of pt.notas) if (x.t === t) x.d = dd;
         }
@@ -650,7 +697,16 @@ const PARTITURA = (() => {
     Promise.all(E.p.pautas.map(pt => OV.carregaInst(A, pt.inst))).then(() => {
       if (minha !== geracao || !E.tocando) return;
       const lista = [];
-      for (const pt of E.p.pautas) { if (pt.mudo) continue; for (const x of pt.notas) if (x.t >= ini) lista.push({ x, inst: pt.inst }); }
+      for (const pt of E.p.pautas) {
+        if (pt.mudo) continue;
+        pt.notas.forEach((x, i) => {
+          if (x.t < ini) return;
+          // nota seguida de pausa (ou a última): solta devagar, esvaindo, em vez de cortar
+          let j = i + 1; while (j < pt.notas.length && pt.notas[j].t === x.t) j++;
+          const prox = pt.notas[j], respira = !prox || prox.t - (x.t + x.d) >= 2 ? 1.1 : 0;
+          lista.push({ x, inst: pt.inst, respira });
+        });
+      }
       lista.sort((a, b) => a.x.t - b.x.t);
       const bus = motor.busMidi(), t0 = A.currentTime + 0.12;
       E.tocando = { t0, ini, spt, bus, fim: (Math.max(fimNotas(), ini + 1) - ini) * spt, lista, i: 0, timer: setInterval(agenda, 50) };
@@ -665,7 +721,7 @@ const PARTITURA = (() => {
       if (q > ate) break;
       tk.i++;
       if (q < A.currentTime - 0.03) continue;
-      motor.agendarNota(it.inst, it.x.n, q, it.x.d * tk.spt * 0.97, 90, tk.bus.entrada, -4);
+      motor.agendarNota(it.inst, it.x.n, q, it.x.d * tk.spt * (it.respira ? 1 : 0.99), 90, tk.bus.entrada, -4, null, null, it.respira ? { respira: it.respira } : undefined);
     }
   }
   function parar() {
@@ -688,7 +744,7 @@ const PARTITURA = (() => {
     const x = xDe(Math.min(t, E.p.compassos * T - 0.01));
     ag.setAttribute('x', x); ag.setAttribute('y', s.topo + SP); ag.setAttribute('height', s.fundo - s.topo - 2 * SP);
     // acende só as notas perto de agora (a lista está em ordem)
-    for (let k = Math.max(0, tk.i - 200); k < tk.i; k++) { const n = tk.lista[k].x, e = ELS.get(n); if (e) e.classList.toggle('soando', t >= n.t && t < n.t + n.d); }
+    for (let k = Math.max(0, tk.i - 200); k < tk.i; k++) { const n = tk.lista[k].x, es = ELS.get(n); if (es) for (const e of es) e.classList.toggle('soando', t >= n.t && t < n.t + n.d); }
     const r = folhaEl.getBoundingClientRect(), ya = (s.topo - 20) * E.zoom, yb = (s.fundo + 20) * E.zoom, topoVis = folhaEl.scrollTop, fundoVis = topoVis + r.height - 40;
     if (ya < topoVis || yb > fundoVis) folhaEl.scrollTo({ top: Math.max(0, ya - 40 + paginaOffset()), behavior: 'smooth' });
     atualizaStatus(t);
@@ -710,8 +766,7 @@ const PARTITURA = (() => {
     for (const [inst, xs] of porInst) {
       const pt = { inst, clave: claveDe(inst), mudo: false, notas: [] };
       for (const x of xs) {
-        const t = Math.max(0, Math.round(x.t / spt)); let d = Math.max(1, Math.round(x.dur / spt));
-        d = Math.min(d, (Math.floor(t / T) + 1) * T - t);
+        const t = Math.max(0, Math.round(x.t / spt)), d = Math.max(1, Math.round(x.dur / spt));
         pt.notas.push({ t, d, n: x.n });
       }
       if (pt.notas.length) pt.clave = pt.notas.reduce((s, x) => s + x.n, 0) / pt.notas.length < 58 ? 'fa' : 'sol';
@@ -720,6 +775,133 @@ const PARTITURA = (() => {
     if (!p.pautas.length) p.pautas.push({ inst: 'acoustic_grand_piano', clave: 'sol', mudo: false, notas: [] });
     p.pautas.forEach(pt => { const old = E.p; E.p = p; normaliza(pt); E.p = old; });
     p.compassos = Math.max(4, Math.ceil(Math.max(...p.pautas.map(pt => pt.notas.reduce((m, x) => Math.max(m, x.t + x.d), 0))) / T));
+    return p;
+  }
+  /* ---------- abrir MusicXML (.musicxml, .xml e .mxl compactado: MuseScore, Sibelius, Finale, Dorico) ---------- */
+  // .mxl é um zip: acha o arquivo principal (META-INF/container.xml diz qual) e descompacta com o próprio navegador
+  async function deMxl(buf) {
+    const u = new Uint8Array(buf), dv = new DataView(buf);
+    let fimDir = -1; for (let i = u.length - 22; i >= Math.max(0, u.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { fimDir = i; break; }
+    if (fimDir < 0) throw new Error('Esse .mxl não parece um arquivo compactado válido.');
+    const n = dv.getUint16(fimDir + 10, true); let p = dv.getUint32(fimDir + 16, true);
+    const ents = new Map();
+    for (let i = 0; i < n; i++) {
+      const met = dv.getUint16(p + 10, true), tam = dv.getUint32(p + 20, true), ln = dv.getUint16(p + 28, true), le = dv.getUint16(p + 30, true), lc = dv.getUint16(p + 32, true), loc = dv.getUint32(p + 42, true);
+      ents.set(new TextDecoder().decode(u.subarray(p + 46, p + 46 + ln)), { met, tam, loc }); p += 46 + ln + le + lc;
+    }
+    const le = async nome => {
+      const e = ents.get(nome); if (!e) return null;
+      const ini = e.loc + 30 + dv.getUint16(e.loc + 26, true) + dv.getUint16(e.loc + 28, true), dados = u.subarray(ini, ini + e.tam);
+      if (e.met === 0) return new TextDecoder().decode(dados);
+      if (e.met !== 8 || typeof DecompressionStream === 'undefined') throw new Error('Não consigo descompactar esse .mxl aqui.');
+      return await new Response(new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    };
+    const cont = await le('META-INF/container.xml');
+    let alvo = cont && (cont.match(/full-path="([^"]+)"/) || [])[1];
+    if (!alvo || !ents.has(alvo)) alvo = [...ents.keys()].find(k => /\.(musicxml|xml)$/i.test(k) && !k.startsWith('META-INF'));
+    if (!alvo) throw new Error('Não achei a partitura dentro desse .mxl.');
+    return le(alvo);
+  }
+  const NOME_INST = [
+    [/piccolo|flautim/i, 'piccolo'], [/alto flute|flute|flauta(?! doce)|fl\./i, 'flute'], [/recorder|flauta doce/i, 'recorder'], [/english horn|cor anglais|corne/i, 'english_horn'], [/oboe|oboé/i, 'oboe'],
+    [/clarinet|clarinete|cl\./i, 'clarinet'], [/bassoon|fagote|fagott/i, 'bassoon'], [/horn|trompa|corno/i, 'french_horn'], [/trumpet|trompete|tromba|cornet/i, 'trumpet'],
+    [/trombone|tbn/i, 'trombone'], [/tuba|euphonium/i, 'tuba'], [/timpani|tímpano|pauken/i, 'timpani'], [/glocken/i, 'glockenspiel'], [/xylo/i, 'xylophone'], [/marimba/i, 'marimba'], [/vibra/i, 'vibraphone'],
+    [/tubular|chimes|sinos/i, 'tubular_bells'], [/celesta/i, 'celesta'], [/harpsichord|cravo/i, 'harpsichord'], [/organ|órgão|orgao/i, 'church_organ'], [/harp|harpa/i, 'orchestral_harp'],
+    [/soprano|alto\b|contralto|tenor|baritone|barítono|bass voice|voice|voz|choir|coro|coral/i, 'choir_aahs'],
+    [/viola|vla|bratsche/i, 'viola'], [/violoncell|cello|vc\.|vlc/i, 'cello'], [/contrabass|double bass|contrabaixo|kontrabass|cb\./i, 'contrabass'], [/violin|violino|vln|vl\./i, 'violin'],
+    [/strings|cordas/i, 'string_ensemble_1'], [/electric bass|baixo elétrico/i, 'electric_bass_finger'], [/bass guitar|baixo/i, 'electric_bass_finger'], [/electric guitar|guitarra/i, 'electric_guitar_clean'], [/guitar|violão|violao/i, 'acoustic_guitar_nylon'],
+    [/piano|keyboard|teclado/i, 'acoustic_grand_piano']
+  ];
+  function instDe(nome, prog) {
+    const r = NOME_INST.find(([re]) => re.test(nome || ''));
+    if (r && OV.INST[r[1]]) return r[1];
+    if (prog) { const k = Object.keys(OV.INST).find(k => !k.startsWith('sfz_') && OV.INST[k][8] === prog - 1); if (k) return k; }
+    return 'acoustic_grand_piano';
+  }
+  async function deMusicXML(entrada, nomeArq = 'Partitura') {
+    const texto = typeof entrada === 'string' ? entrada : (new Uint8Array(entrada.slice(0, 2))[0] === 0x50 ? await deMxl(entrada) : new TextDecoder().decode(entrada));
+    const doc = new DOMParser().parseFromString(texto, 'application/xml');
+    if (doc.querySelector('parsererror')) throw new Error('Esse arquivo não é um MusicXML válido.');
+    const raiz = doc.documentElement;
+    if (raiz.nodeName === 'score-timewise') throw new Error('Essa partitura está no formato "timewise", que quase ninguém usa. Exporte de novo como MusicXML normal.');
+    if (raiz.nodeName !== 'score-partwise') throw new Error('Esse arquivo não é um MusicXML.');
+    const filho = (el, nome) => el && [...el.children].find(c => c.nodeName === nome);
+    const txt = (el, sel) => { const e = el && el.querySelector(sel); return e ? e.textContent.trim() : ''; };
+    const p = nova(txt(raiz, 'work > work-title') || txt(raiz, 'movement-title') || nomeArq.replace(/\.(musicxml|mxl|xml)$/i, ''));
+    p.autor = txt(raiz, 'identification > creator[type="composer"]'); p.pautas = [];
+    const info = new Map();
+    for (const sp of raiz.querySelectorAll('part-list > score-part')) info.set(sp.getAttribute('id'), { nome: txt(sp, 'part-name') + ' ' + txt(sp, 'instrument-name'), prog: +txt(sp, 'midi-program') || 0 });
+    let compDef = null, armDef = null, bpm = null, T = null;
+    for (const parte of raiz.querySelectorAll(':scope > part')) {
+      const inf = info.get(parte.getAttribute('id')) || { nome: '', prog: 0 }, inst = instDe(inf.nome, inf.prog);
+      const pautas = new Map(); // staff -> { notas, clave }
+      const pautaDe = st => { if (!pautas.has(st)) pautas.set(st, { notas: [], clave: null }); return pautas.get(st); };
+      let div = 1, transp = 0, inicioComp = 0, abertas = new Map();
+      [...parte.children].filter(c => c.nodeName === 'measure').forEach((med, mi) => {
+        let pos = 0, maxPos = 0, ultIni = 0;
+        const notasDoComp = [];
+        for (const el of med.children) {
+          if (el.nodeName === 'attributes') {
+            const d = +txt(el, 'divisions'); if (d) div = d;
+            const fifths = txt(el, 'key > fifths'); if (fifths !== '' && armDef == null) armDef = Math.max(-7, Math.min(7, +fifths));
+            const bt = +txt(el, 'time > beats'), bty = +txt(el, 'time > beat-type');
+            if (bt && bty && compDef == null) { compDef = bt * 4 / bty; T = Math.round(compDef * 4); }
+            const ch = el.querySelector('transpose'); if (ch) transp = (+txt(ch, 'chromatic') || 0) + 12 * (+txt(ch, 'octave-change') || 0);
+            for (const cl of el.querySelectorAll('clef')) { const st = +cl.getAttribute('number') || 1, sg = txt(cl, 'sign'); if (sg === 'G' || sg === 'F') { const pp = pautaDe(st); if (!pp.clave) pp.clave = sg === 'G' ? 'sol' : 'fa'; } }
+          } else if (el.nodeName === 'backup') pos -= +txt(el, 'duration') || 0;
+          else if (el.nodeName === 'forward') { pos += +txt(el, 'duration') || 0; maxPos = Math.max(maxPos, pos); }
+          else if (el.nodeName === 'direction' || el.nodeName === 'sound') {
+            const so = el.nodeName === 'sound' ? el : el.querySelector('sound');
+            const tp = so && +so.getAttribute('tempo'); if (tp && bpm == null) bpm = tp;
+            if (!bpm) { const pm = +txt(el, 'metronome > per-minute'), un = txt(el, 'metronome > beat-unit'); if (pm) bpm = pm * ({ half: 2, eighth: 0.5, whole: 4 }[un] || 1) * (el.querySelector('metronome > beat-unit-dot') ? 1.5 : 1); }
+          } else if (el.nodeName === 'note') {
+            if (filho(el, 'grace') || filho(el, 'cue')) continue;
+            const dur = +txt(el, ':scope > duration') || 0, acorde = !!filho(el, 'chord');
+            const ini = acorde ? ultIni : pos;
+            if (!acorde) { ultIni = pos; pos += dur; maxPos = Math.max(maxPos, pos); }
+            const pit = filho(el, 'pitch'); if (!pit) continue;
+            const step = txt(pit, 'step'), alter = Math.round(+txt(pit, 'alter') || 0), oit = +txt(pit, 'octave');
+            const n = (oit + 1) * 12 + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[step] + alter + transp;
+            const st = +txt(el, ':scope > staff') || 1, pp = pautaDe(st), voz = txt(el, ':scope > voice') || '1';
+            const ties = [...el.querySelectorAll(':scope > tie')].map(t => t.getAttribute('type'));
+            notasDoComp.push({ pp, ini, dur, n, alter, st, ties, voz });
+          }
+        }
+        // compasso incompleto no começo (anacruse): as notas encostam na barra do primeiro compasso
+        const Tdiv = (T || 16) / 4 * div;
+        const desloc = mi === 0 && med.getAttribute('implicit') === 'yes' && maxPos < Tdiv ? Tdiv - maxPos : 0;
+        const base = mi * (T || 16);
+        for (const x of notasDoComp) {
+          const t = base + Math.round((x.ini + desloc) / div * 4), d = Math.max(1, Math.round(x.dur / div * 4)), chave = x.st + ':' + x.n;
+          const ab = abertas.get(chave);
+          if (x.ties.includes('stop') && ab && ab.t + ab.d >= t - 1) { ab.d = t + d - ab.t; if (!x.ties.includes('start')) abertas.delete(chave); continue; }
+          const nota = { t, d, n: Math.max(0, Math.min(127, x.n)), v: x.voz }; if (x.alter) nota.e = x.alter > 0 ? 1 : -1;
+          x.pp.notas.push(nota);
+          if (x.ties.includes('start')) abertas.set(chave, nota); else abertas.delete(chave);
+        }
+        inicioComp += maxPos;
+      });
+      const sts = [...pautas.keys()].sort((a, b) => a - b);
+      // cada pauta guarda uma voz só: as vozes de uma pauta que cabem juntas (acordes, revezando) viram uma;
+      // a que segura nota enquanto a outra anda ganha pauta própria, pra nada perder duração
+      const cabe = ns => { const l = [...ns].sort((a, b) => a.t - b.t); for (let i = 0; i < l.length; i++) { const x = l[i]; for (let j = i + 1; j < l.length && l[j].t < x.t + x.d; j++) if (l[j].t !== x.t || l[j].d !== x.d) return false; } return true; };
+      for (const st of sts) {
+        const pp = pautas.get(st); if (!pp.notas.length) continue;
+        const vozes = new Map(); for (const x of pp.notas) { if (!vozes.has(x.v)) vozes.set(x.v, []); vozes.get(x.v).push(x); delete x.v; }
+        const grupos = [];
+        for (const ns of vozes.values()) { const g = grupos.find(g => cabe(g.concat(ns))); if (g) g.push(...ns); else grupos.push([...ns]); }
+        grupos.forEach(ns => {
+          ns.sort((a, b) => a.t - b.t || a.n - b.n);
+          const media = ns.reduce((s, x) => s + x.n, 0) / ns.length;
+          p.pautas.push({ inst, clave: pp.clave && grupos.length === 1 ? pp.clave : (media < 58 ? 'fa' : pp.clave || 'sol'), mudo: false, notas: ns });
+        });
+      }
+    }
+    if (!p.pautas.length) throw new Error('Não achei nenhuma nota com altura nessa partitura (só percussão?).');
+    p.comp = compDef || 4; p.armadura = armDef || 0; p.bpm = Math.round(Math.max(20, Math.min(300, bpm || 100)));
+    const old = E.p; E.p = p; p.pautas.forEach(pt => normaliza(pt)); E.p = old;
+    const Tt = Math.round(p.comp * 4);
+    p.compassos = Math.max(4, Math.ceil(Math.max(...p.pautas.map(pt => pt.notas.reduce((m, x) => Math.max(m, x.t + x.d), 0))) / Tt));
     return p;
   }
   const paraNotas = p => { const spt = 60 / p.bpm / 4, out = []; for (const pt of p.pautas) for (const x of pt.notas) out.push({ inst: pt.inst, n: x.n, t: x.t * spt, dur: x.d * spt, vel: 90 }); return out; };
@@ -733,15 +915,18 @@ const PARTITURA = (() => {
       for (let c = 0; c < p.compassos; c++) {
         const ini = c * T, fim = ini + T, ac = acidentesDe(pt, c); let m = `<measure number="${c + 1}">`;
         if (c === 0) m += `<attributes><divisions>4</divisions><key><fifths>${k}</fifths></key><time><beats>${p.comp}</beats><beat-type>4</beat-type></time><clef><sign>${pt.clave === 'sol' ? 'G' : 'F'}</sign><line>${pt.clave === 'sol' ? 2 : 4}</line></clef></attributes>${pi === 0 ? `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${p.bpm}</per-minute></metronome></direction-type><sound tempo="${p.bpm}"/></direction>` : ''}`;
-        const grupos = new Map(); for (const x of pt.notas) if (x.t >= ini && x.t < fim) { if (!grupos.has(x.t)) grupos.set(x.t, []); grupos.get(x.t).push(x); }
+        const grupos = new Map();
+        for (const x of pt.notas) { if (x.t >= fim || x.t + x.d <= ini) continue; for (const pq of pedacos(x)) if (pq.t >= ini && pq.t < fim) { if (!grupos.has(pq.t)) grupos.set(pq.t, []); grupos.get(pq.t).push(pq); } }
         let q = ini;
         const pausa = (a, b) => { for (const v of figuras(b - a)) m += `<note><rest/><duration>${v}</duration><type>${NOMES_FIG[baseFig(v)]}</type>${pontuada(v) ? '<dot/>' : ''}</note>`; };
         for (const t of [...grupos.keys()].sort((a, b) => a - b)) {
           if (t < q) continue; if (t > q) pausa(q, t);
-          const ns = grupos.get(t).sort((a, b) => a.n - b.n), v = figuras(Math.min(ns[0].d, fim - t))[0];
-          ns.forEach((x, i) => {
-            const g = grafia(x.n, x.e, k), a = ac.get(x);
-            m += `<note>${i ? '<chord/>' : ''}<pitch><step>${LETRAS[g.letra]}</step>${g.alt ? `<alter>${g.alt}</alter>` : ''}<octave>${Math.floor(g.dd / 7)}</octave></pitch><duration>${v}</duration><type>${NOMES_FIG[baseFig(v)]}</type>${pontuada(v) ? '<dot/>' : ''}${a ? `<accidental>${a === G.sust ? 'sharp' : a === G.bemol ? 'flat' : 'natural'}</accidental>` : ''}</note>`;
+          const ps = grupos.get(t).sort((a, b) => a.x.n - b.x.n), v = Math.min(...ps.map(pq => pq.d));
+          ps.forEach((pq, i) => {
+            const x = pq.x, g = grafia(x.n, x.e, k), a = pq.primeiro ? ac.get(x) : null;
+            const tie = (pq.primeiro ? '' : '<tie type="stop"/>') + (pq.ultimo ? '' : '<tie type="start"/>');
+            const tied = (pq.primeiro ? '' : '<tied type="stop"/>') + (pq.ultimo ? '' : '<tied type="start"/>');
+            m += `<note>${i ? '<chord/>' : ''}<pitch><step>${LETRAS[g.letra]}</step>${g.alt ? `<alter>${g.alt}</alter>` : ''}<octave>${Math.floor(g.dd / 7)}</octave></pitch><duration>${v}</duration>${tie}<type>${NOMES_FIG[baseFig(v)]}</type>${pontuada(v) ? '<dot/>' : ''}${a ? `<accidental>${a === G.sust ? 'sharp' : a === G.bemol ? 'flat' : 'natural'}</accidental>` : ''}${tied ? `<notations>${tied}</notations>` : ''}</note>`;
           });
           q = t + v;
         }
@@ -781,6 +966,7 @@ const PARTITURA = (() => {
         <span class="sep"></span>
         <div class="grupo zoom"><button class="ico" id="pt-menos" title="Diminuir (Ctrl -)">${ic('menos')}</button><span id="pt-zoom">100%</span><button class="ico" id="pt-mais" title="Aumentar (Ctrl +)">${ic('mais')}</button></div>
         <div class="dir">
+          <button class="btn" id="pt-abrir" title="Abrir MusicXML (.musicxml, .xml, .mxl) ou MIDI">${ic('pasta')}<span>Abrir</span></button>
           <button class="btn" id="pt-tocar">${ic('play')}<span>Tocar</span></button>
           <div class="menu-btn"><button class="btn" id="pt-mais-acoes">${ic('exportar')}<span>Exportar</span>${ic('seta')}</button>
             <div class="menu" id="pt-menu" hidden><button data-acao="xml">MusicXML (MuseScore, Finale, Sibelius)</button><button data-acao="mid">Arquivo MIDI</button><hr><button data-acao="estudio">Abrir no estúdio</button><button data-acao="tema">Desenvolver a pauta escolhida como tema</button></div></div>
@@ -826,6 +1012,7 @@ const PARTITURA = (() => {
       case 'pt-menos': return zoom(-0.1);
       case 'pt-mais': return zoom(0.1);
       case 'pt-tocar': return tocar();
+      case 'pt-abrir': return ctx.abrirArquivo && ctx.abrirArquivo();
       case 'pt-mais-acoes': { const m = raizEl.querySelector('#pt-menu'); m.hidden = !m.hidden; return; }
       case 'pt-painel': E.painel = !E.painel; raizEl.querySelector('#pt-painel-lado').hidden = !E.painel; requestAnimationFrame(ajustaZoomInicial); return;
       case 'pt-nova-pauta': return editar(() => { const inst = 'string_ensemble_1'; E.p.pautas.push({ inst, clave: claveDe(inst), mudo: false, notas: [] }); });
@@ -874,6 +1061,7 @@ const PARTITURA = (() => {
   let tTit = 0; function desenhaTitulo() { clearTimeout(tTit); tTit = setTimeout(desenha, 150); }
 
   const instOpts = sel => Object.entries(OV.FAMILIAS).map(([f, nf]) => `<optgroup label="${nf}">${Object.entries(OV.INST).filter(([, v]) => v[3] === f && v[8] >= 0).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v[2]}</option>`).join('')}</optgroup>`).join('');
+  const rotuloDur = d => valida(d) && d <= 24 ? FIGS.find(f => f[0] === baseFig(d))[1].toLowerCase() + (pontuada(d) ? ' pontuada' : '') : (d / 4).toLocaleString('pt-BR') + ' tempos (ligada)';
   const escH = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   function sincronizaPainel() {
     const lado = raizEl && raizEl.querySelector('#pt-painel-lado'); if (!lado || !E.p) return;
@@ -882,7 +1070,7 @@ const PARTITURA = (() => {
     if (sel.length) {
       const k = p.armadura, um = sel.length === 1 ? sel[0] : null;
       selHtml = `<section class="ins"><h3>Seleção</h3>
-        <p class="ins-info">${um ? `<b>${nomeNota(um.n, um.e, k)}</b> · ${FIGS.find(f => f[0] === baseFig(um.d))[1].toLowerCase()}${pontuada(um.d) ? ' pontuada' : ''} · compasso ${Math.floor(um.t / tc()) + 1}` : `<b>${sel.length} notas</b>`}</p>
+        <p class="ins-info">${um ? `<b>${nomeNota(um.n, um.e, k)}</b> · ${rotuloDur(um.d)} · compasso ${Math.floor(um.t / tc()) + 1}` : `<b>${sel.length} notas</b>`}</p>
         <div class="ins-grade"><button class="btn mini" id="pt-sel-sobe" title="Meio tom acima (↑)">+½ tom</button><button class="btn mini" id="pt-sel-desce" title="Meio tom abaixo (↓)">−½ tom</button>
           <button class="btn mini" id="pt-sel-oit-sobe" title="Oitava acima (Ctrl+↑)">+8ª</button><button class="btn mini" id="pt-sel-oit-desce" title="Oitava abaixo (Ctrl+↓)">−8ª</button>
           <button class="btn mini" id="pt-sel-copia" title="Copiar (Ctrl+C)">Copiar</button><button class="btn mini perigo" id="pt-sel-apaga">Apagar</button></div>
@@ -988,7 +1176,7 @@ const PARTITURA = (() => {
     normalizaTudo(); garanteCompassos(); sincronizaPainel(); desenha(); renderBarra();
     if (folhaEl) folhaEl.scrollTop = 0;
   }
-  return {
+  return { deMusicXML,
     montar, abrir, nova, desenha, entrada, tecla, tocar, parar, deNotas, paraNotas, musicXML,
     get instAtual() { return E.p && E.modo === 'esc' && E.p.pautas[E.cursor.pauta] ? E.p.pautas[E.cursor.pauta].inst : null; },
     get aberta() { return E.p; }, get escrevendo() { return !!E.p && E.modo === 'esc'; }, get tocando() { return !!E.tocando; },

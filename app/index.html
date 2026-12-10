@@ -71,7 +71,19 @@
       <button class="btn" id="exportar" title="Gerar um loop sem emenda pra jogos"><svg class="ic"><use href="#i-loop"/></svg><span>Loop pra jogo</span></button>
       <button class="ico" id="b-teclado" title="Teclado ao vivo"><svg class="ic"><use href="#i-teclado"/></svg></button>
       <div class="menu-btn"><button class="ico" id="b-audio" title="Saída de áudio"><svg class="ic"><use href="#i-saida"/></svg></button>
-        <div class="menu menu-larga" id="m-audio" hidden><label class="campo"><span>Saída de áudio</span><select id="saida"><option value="">Padrão do sistema</option></select></label></div></div>
+        <div class="menu menu-larga" id="m-audio" hidden>
+          <label class="campo"><span>Saída de áudio</span><select id="saida"><option value="">Padrão do sistema</option></select></label>
+          <label class="campo"><span>Sala onde a orquestra toca</span><select id="sala"></select></label>
+          <button class="btn" id="sala-arq"><svg class="ic"><use href="#i-pasta"/></svg><span>Usar uma sala gravada (.wav)</span></button>
+          <p class="sub">Uma resposta ao impulso, como a que o Sonar exporta: a orquestra passa a soar como se estivesse naquele lugar.</p>
+          <input type="file" id="arq-sala" accept=".wav,audio/wav,audio/*" hidden>
+          <hr>
+          <div class="campo"><span>Bancos de som (SFZ)</span></div>
+          <div id="bancos-lista" class="bancos-lista"></div>
+          <button class="btn" id="banco-arq"><svg class="ic"><use href="#i-pasta"/></svg><span>Importar pasta de um banco SFZ</span></button>
+          <p class="sub">VSCO 2, Sonatina, Virtual Playing Orchestra, bancos do Pianobook... Cada .sfz da pasta vira um instrumento novo nas listas.</p>
+          <input type="file" id="arq-banco" webkitdirectory multiple hidden>
+        </div></div>
       <div class="volume" title="Volume geral"><svg class="ic"><use href="#i-som"/></svg><input type="range" id="volume" min="0" max="100" value="85" aria-label="Volume geral"><canvas id="medidor" width="6" height="22"></canvas></div>
     </div>
   </header>
@@ -84,10 +96,10 @@
           <div><h1>Biblioteca</h1><p class="sub">Composições, partituras, projetos do estúdio e arquivos MIDI.</p></div>
           <div class="bib-acoes">
             <label class="busca"><svg class="ic"><use href="#i-busca"/></svg><input id="busca" type="search" placeholder="Procurar"></label>
-            <button class="btn" id="abrir-midi"><svg class="ic"><use href="#i-pasta"/></svg><span>Abrir MIDI</span></button>
+            <button class="btn" id="abrir-midi" title="MIDI (.mid) ou MusicXML (.musicxml, .xml, .mxl)"><svg class="ic"><use href="#i-pasta"/></svg><span>Abrir arquivo</span></button>
             <button class="btn" id="nova-ptr"><svg class="ic"><use href="#i-partitura"/></svg><span>Nova partitura</span></button>
             <button class="btn" id="novo-proj"><svg class="ic"><use href="#i-estudio"/></svg><span>Novo projeto</span></button>
-            <input type="file" id="arq-midi" accept=".mid,.midi,audio/midi" multiple hidden>
+            <input type="file" id="arq-midi" accept=".mid,.midi,.musicxml,.xml,.mxl,audio/midi,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" multiple hidden>
           </div>
         </div>
 
@@ -216,6 +228,7 @@
 <script src="compositor.js"></script>
 <script src="midi.js"></script>
 <script src="gravar.js"></script>
+<script src="bancos.js"></script>
 <script src="partitura.js"></script>
 <script src="estudio.js"></script>
 <script src="app.js"></script>

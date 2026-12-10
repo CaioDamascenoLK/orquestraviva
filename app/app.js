@@ -87,7 +87,7 @@
         on: S.atual && S.atual.tipo === 'midi' && S.atual.peca === p, tipo: 'arquivo', nome: p.nome,
         info: `${fmt(p.dur)} · ${p.insts.length} instrumento${p.insts.length === 1 ? '' : 's'}`, dados: `data-peca="${i}"`,
         acoes: acao('play', 'Tocar', `data-peca="${i}"`) + acao('partitura', 'Abrir como partitura', `data-peca-ptr="${i}"`) + acao('lixo', 'Tirar da lista', `data-apaga-peca="${i}"`)
-      }) : '').join('') || `<p class="vazio">${S.busca ? 'Nada encontrado.' : 'Abra um arquivo .mid (ou arraste pra janela) e a orquestra toca.'}</p>`;
+      }) : '').join('') || `<p class="vazio">${S.busca ? 'Nada encontrado.' : 'Abra um arquivo MIDI ou MusicXML (ou arraste pra janela) e a orquestra toca.'}</p>`;
     }
     $('#bib-lista').innerHTML = h;
   }
@@ -173,7 +173,7 @@
     const m = at.m, t = S.p.tensao / 100;
     box.innerHTML = m.camadas.map((c, ci) => {
       const inst = c.tipo === 'bateria' ? 'bateria' : c.inst, muda = motor.p.mudas.has(ci), dentro = t >= (c.de || 0) && (c.ate == null || t <= c.ate);
-      const fam = c.tipo === 'bateria' ? null : OV.INST[c.inst][3];
+      const fam = c.tipo === 'bateria' ? null : (OV.INST[c.inst] || OV.INST.acoustic_grand_piano)[3];
       const opcoes = c.tipo === 'bateria' ? Object.keys(OV.BATERIAS).map(e => `<option value="${e}" ${c.estilo === e ? 'selected' : ''}>Bateria: ${e}</option>`).join('')
         : Object.entries(OV.INST).filter(([, v]) => v[3] === fam || (['drone', 'pad'].includes(c.tipo) && v[4])).map(([k, v]) => `<option value="${k}" ${k === c.inst ? 'selected' : ''}>${esc(v[2])}</option>`).join('');
       return `<div class="camada ${muda ? 'muda' : ''} ${dentro ? '' : 'fora'}" style="--cor:${corDe(inst)}">
@@ -288,6 +288,21 @@
       } catch (e) { toast('Não consegui abrir "' + f.name + '": ' + e.message, true); }
     }
   }
+  const ehXml = f => /\.(musicxml|mxl|xml)$/i.test(f.name), ehMidi = f => /\.midi?$/i.test(f.name);
+  async function abrirArquivos(files) {
+    const xmls = files.filter(ehXml), mids = files.filter(ehMidi);
+    for (const f of xmls) {
+      try {
+        const p = await PARTITURA.deMusicXML(await f.arrayBuffer(), f.name);
+        S.partituras.unshift(JSON.parse(JSON.stringify(p))); if (!LS.set('ov.partituras', S.partituras)) toast('Abri, mas não coube pra guardar na biblioteca.', true);
+        abrirPartitura(p);
+        const n = p.pautas.reduce((s, pt) => s + pt.notas.length, 0);
+        toast(`"${p.titulo}": ${p.pautas.length} ${p.pautas.length > 1 ? 'pautas' : 'pauta'}, ${p.compassos} compassos, ${n} notas.`);
+      } catch (e) { toast('Não consegui abrir "' + f.name + '": ' + e.message, true); }
+    }
+    if (mids.length) await abrirMidis(mids);
+    if (!xmls.length && !mids.length && files.length) toast('Eu abro arquivos MIDI (.mid) e MusicXML (.musicxml, .xml, .mxl).', true);
+  }
   async function guardaPecas(f, peca) {
     try {
       const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768));
@@ -400,6 +415,56 @@
     catch (er) { toast('Não consegui trocar a saída: ' + er.message, true); }
   });
   if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', listarSaidas);
+
+  /* =================== SALA =================== */
+  function renderSala() {
+    const temPropria = !!LS.get('ov.salaPropria', null);
+    $('#sala').innerHTML = Object.entries(OV.SALAS).map(([k, v]) => `<option value="${k}">${esc(v.nome)}</option>`).join('') + (temPropria ? `<option value="propria">Gravada: ${esc(LS.get('ov.salaPropria').nome)}</option>` : '');
+    $('#sala').value = OV.sala;
+  }
+  function carregaSala() {
+    const pr = LS.get('ov.salaPropria', null);
+    let ir = null;
+    if (pr) { try { const bin = atob(pr.b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); ir = { canais: [new Float32Array(u.buffer)], taxa: pr.taxa, nome: pr.nome }; } catch {} }
+    OV.defineSala(LS.get('ov.sala', 'concerto'), ir);
+    renderSala();
+  }
+  $('#sala').addEventListener('change', e => { OV.defineSala(e.target.value); LS.set('ov.sala', e.target.value); toast('Sala: ' + e.target.selectedOptions[0].textContent + '. Vale já pro que está tocando.'); });
+  $('#arq-sala').addEventListener('change', async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const buf = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await f.arrayBuffer());
+      // mono pra guardar (até 4 s, 24 kHz basta pra sala)
+      const taxa = Math.min(buf.sampleRate, 24000), passo = buf.sampleRate / taxa, len = Math.min(Math.floor(buf.length / passo), taxa * 4), mono = new Float32Array(len);
+      for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) mono[i] += d[Math.floor(i * passo)] / buf.numberOfChannels; }
+      // começa no pico (o som direto), como o Sonar exporta
+      let pico = 0, ip = 0; for (let i = 0; i < Math.min(len, taxa); i++) if (Math.abs(mono[i]) > pico) { pico = Math.abs(mono[i]); ip = i; }
+      const ir = mono.slice(ip), nome = f.name.replace(/\.[a-z0-9]+$/i, '').replace(/^Sonar /, '').slice(0, 40);
+      const u = new Uint8Array(ir.buffer); let st = ''; for (let i = 0; i < u.length; i += 32768) st += String.fromCharCode(...u.subarray(i, i + 32768));
+      if (!LS.set('ov.salaPropria', { nome, taxa, b64: btoa(st) })) toast('A sala ficou valendo, mas não coube pra guardar até a próxima vez.', true);
+      OV.defineSala('propria', { canais: [ir], taxa, nome }); LS.set('ov.sala', 'propria');
+      renderSala(); toast('A orquestra agora toca em "' + nome + '".');
+    } catch (er) { toast('Não consegui ler esse arquivo de sala: ' + er.message, true); }
+  });
+
+  /* =================== BANCOS SFZ =================== */
+  function renderBancos() {
+    $('#bancos-lista').innerHTML = BANCOS.lista.map(b => `<div class="banco"><b title="${esc(b.origem)}">${esc(b.nome)}</b>
+      <select data-bancofam="${esc(b.id)}" title="Família (decide onde ele aparece)">${Object.entries(OV.FAMILIAS).map(([f, nf]) => `<option value="${f}" ${f === b.familia ? 'selected' : ''}>${nf}</option>`).join('')}</select>
+      <button class="ico" data-bancotira="${esc(b.id)}" title="Tirar esse banco"><svg class="ic"><use href="#i-lixo"/></svg></button></div>`).join('');
+  }
+  $('#arq-banco').addEventListener('change', async e => {
+    const fs = [...e.target.files]; if (!fs.length) return;
+    try {
+      const novos = await BANCOS.importa(fs, t => toast(t));
+      renderBancos(); renderTudo();
+      toast(novos.length === 1 ? `"${novos[0].nome}" entrou na orquestra (${OV.FAMILIAS[novos[0].familia]}).` : `${novos.length} instrumentos novos: ${novos.map(b => b.nome).slice(0, 4).join(', ')}${novos.length > 4 ? '...' : ''}`);
+    } catch (er) { toast(er.message, true); }
+  });
+  document.addEventListener('change', async e => {
+    const id = e.target.dataset && e.target.dataset.bancofam; if (!id) return;
+    await BANCOS.muda(id, { familia: e.target.value }); renderTudo();
+  });
 
   /* =================== TECLADO AO VIVO =================== */
   const salvaAv = () => LS.set('ov.av', S.av);
@@ -519,6 +584,7 @@
     if (d.pad) { motor.pad(d.pad); return flashPad(d.pad); }
     if (d.proj) { const p = S.projetos.find(x => x.id === d.proj); if (p) abrirEstudio(JSON.parse(JSON.stringify(p))); return; }
     if (d.apagaProj) { if (!confirm('Apagar este projeto?')) return; S.projetos = S.projetos.filter(x => x.id !== d.apagaProj); LS.set('ov.projetos', S.projetos); return renderBiblioteca(); }
+    if (d.bancotira) { const b = BANCOS.lista.find(x => x.id === d.bancotira); if (b && confirm('Tirar o banco "' + b.nome + '"? As partes que usam ele ficam em silêncio até você trocar o instrumento.')) { BANCOS.remove(d.bancotira).then(() => { renderBancos(); renderTudo(); }); } return; }
     if (d.ptr) { const p = S.partituras.find(x => x.id === d.ptr); if (p) abrirPartitura(p, true); return; }
     if (d.apagaPtr) { if (!confirm('Apagar esta partitura?')) return; S.partituras = S.partituras.filter(x => x.id !== d.apagaPtr); LS.set('ov.partituras', S.partituras); if (PARTITURA.aberta && PARTITURA.aberta.id === d.apagaPtr) PARTITURA.abrir(PARTITURA.nova()); return renderBiblioteca(); }
     if (d.baixar === 'est') { if (ultima && ultima.notas.length) { $('#m-gravacao').hidden = true; abrirEstudio(ESTUDIO.deNotas(ultima.notas, { bpm: ultima.bpm, nome: ultima.nome })); } else toast('Não teve nenhuma nota nessa gravação.', true); return; }
@@ -543,7 +609,9 @@
       case 'exportar': return abrirExportar();
       case 'e-ir': return exportar();
       case 'b-teclado': return mostraTeclado(!S.teclado);
-      case 'b-audio': { const m = $('#m-audio'); m.hidden = !m.hidden; if (!m.hidden) listarSaidas(); return; }
+      case 'b-audio': { const m = $('#m-audio'); m.hidden = !m.hidden; if (!m.hidden) { listarSaidas(); renderSala(); renderBancos(); } return; }
+      case 'banco-arq': $('#arq-banco').value = ''; $('#arq-banco').click(); return;
+      case 'sala-arq': $('#arq-sala').value = ''; $('#arq-sala').click(); return;
       case 'novo-proj': return abrirEstudio(ESTUDIO.novo());
       case 'nova-ptr': return abrirPartitura(PARTITURA.nova());
       case 'abrir-midi': $('#arq-midi').value = ''; $('#arq-midi').click(); return;
@@ -569,9 +637,9 @@
     }
   });
   const pecaParaPartitura = pc => { const mud = pc.mudos || new Set(); return PARTITURA.deNotas(pc.notas.filter(x => !x.inst.startsWith('bateria:') && !mud.has(x.inst)).map(x => ({ ...x, inst: (pc.troca && pc.troca[x.inst]) || x.inst })), { bpm: pc.bpm, titulo: pc.nome }); };
-  $('#arq-midi').addEventListener('change', e => abrirMidis([...e.target.files]));
+  $('#arq-midi').addEventListener('change', e => abrirArquivos([...e.target.files]));
   document.addEventListener('dragover', e => e.preventDefault());
-  document.addEventListener('drop', e => { e.preventDefault(); const fs = [...e.dataTransfer.files].filter(f => /\.midi?$/i.test(f.name)); if (fs.length) abrirMidis(fs); });
+  document.addEventListener('drop', e => { e.preventDefault(); const fs = [...e.dataTransfer.files].filter(f => ehMidi(f) || ehXml(f)); if (fs.length) abrirArquivos(fs); });
   $('#busca').addEventListener('input', e => { S.busca = e.target.value; renderBiblioteca(); });
   $('#humor').addEventListener('change', e => { S.humor = e.target.value; LS.set('ov.humor', S.humor); });
   document.addEventListener('change', e => {
@@ -600,6 +668,7 @@
   const paraTudo = () => { if (motor.musica) motor.parar(0.4); if (tocador.tocando) { tocador.pausa = tocador.posicao; tocador.parar(); } };
   PARTITURA.montar($('#partitura'), {
     motor, A, toast, baixar, tecladoPC: () => S.av.pc && S.teclado,
+    abrirArquivo: () => { $('#arq-midi').value = ''; $('#arq-midi').click(); },
     virarMusica: (notas, bpm, titulo) => temaParaMusica(notas, bpm, titulo),
     paraEstudio: (notas, bpm, nome, comp) => abrirEstudio(ESTUDIO.deNotas(notas, { bpm, nome, comp })),
     antesDeTocar: () => { paraTudo(); ESTUDIO.parar(); renderTudo(); },
@@ -691,11 +760,12 @@ curl ${u}/api/estado`
   }
 
   /* =================== COMEÇO =================== */
-  carregaPecasGuardadas();
+  carregaPecasGuardadas(); carregaSala();
   S.vista = '';
   trocaVista('biblioteca');
   mostraTeclado(S.teclado);
   renderTudo(); pintaTodos(); listarSaidas();
+  BANCOS.inicia().then(l => { if (l.length) renderTudo(); });
   // pros testes
   window.__ov = { S, motor, trocaVista, abrirPartitura, PARTITURA, ESTUDIO };
 })();
