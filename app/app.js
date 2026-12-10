@@ -316,7 +316,7 @@
       toast((partes > 1 ? `Abri o 1º de ${partes} movimentos. ` : '') + 'A leitura automática erra às vezes: confira e corrija na partitura.');
     } catch (e) { toast('Não consegui ler "' + f.name + '": ' + e.message, true); }
   }
-  const ehMscz = f => /\.mscz?$/i.test(f.name);
+  const ehMscz = f => /\.msc[zx]$/i.test(f.name);
   async function lerMuseScore(f) {
     const st = await fetch('/api/musescore').then(r => r.json()).catch(() => null);
     if (!st) return toast('Abrir arquivo do MuseScore só funciona no app do PC.', true);
