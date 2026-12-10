@@ -717,6 +717,8 @@ const OV = (() => {
         if (smp && pronto(smp) && !this.eletro) { const v = new Voz(a, dest, smp, INST[smp][0], quando, vel, quando + 1.5); void v; }
         else tambor(a, dest, tp, quando, vel); this.emite({ tipo: 'nota', inst: 'bateria', n: { bumbo: 36, caixa: 38, chimbal: 42 }[inst.slice(8)], t: quando, dur: 0.1, vel, ci, bateria: true, orig }); return; }
       if (!pronto(inst)) return;
+      if (art === 'trem' && !temArt(inst, art)) art = 'sus';
+      if (art === 'pizz' && !temArt(inst, art)) art = temArt(inst, 'curto') ? 'curto' : 'sus';
       // articulação: nota curta de corda, metal ou madeira sai em spiccato/staccato
       if (!art) art = dur < 0.34 && INST[inst][4] && temArt(inst, 'curto') ? 'curto' : 'sus';
       opc = opc || {};

@@ -384,3 +384,6 @@ details p{margin-top:8px;line-height:1.6}
 #pt-svg .expr-graca{font-size:24px}
 .ins [data-expressao][aria-pressed="true"]{border-color:var(--acento);box-shadow:inset 0 0 0 1px currentColor}
 .ins [data-expressao="limpar"]{margin-top:6px}
+
+#pt-svg .letra-nota{font:13px Georgia,serif;fill:#16181c;pointer-events:none}
+#pt-svg line.barra-fim{stroke:#16181c}
