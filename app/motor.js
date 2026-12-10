@@ -810,16 +810,14 @@ const OV = (() => {
 
     /* ---------- tocar ao vivo ---------- */
     vivoBus() { if (!this.aoVivo) this.aoVivo = barramento(this.a, this.mix, 1, 0.3); return this.aoVivo; }
-    // ajusta: no palco, nota fora da extensão vai pra oitava do instrumento (tuba no Dó central ficava fina e baixinha);
-    // na partitura e no estúdio a prévia toca a altura exata, como na reprodução
-    notaOn(chave, inst, n, vel, vol = 1, ajusta = false) {
+    // a nota toca na altura exata em todo lugar: mudar a oitava (Z/X) muda o som de verdade
+    notaOn(chave, inst, n, vel, vol = 1) {
       const a = this.a; if (!INST[inst]) return;
       this.notaOff(chave);
       if (!pronto(inst)) { carregaInst(a, inst); return; }
       const g = a.createGain(); g.gain.value = vol; g.connect(this.vivoBus().entrada);
       // A prévia e o teclado usam a altura da nota, como a reprodução da partitura.
-      let nn = Math.max(0, Math.min(127, n));
-      if (ajusta) { const [lo, hi] = INST[inst]; if (hi - lo >= 12) { while (nn < lo - 2) nn += 12; while (nn > hi + 2) nn -= 12; } else nn = Math.max(lo - 5, Math.min(hi + 5, nn)); }
+      const nn = Math.max(0, Math.min(127, n));
       const v = new Voz(a, g, inst, nn, a.currentTime + 0.005, vel, null);
       if (!v.ok) return;
       v.estender(a.currentTime + 1.2); v.g = g; v.criada = Date.now(); v.inst = inst; v.n = nn; v.t = a.currentTime; v.vel = vel;

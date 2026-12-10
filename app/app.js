@@ -479,7 +479,7 @@
     SEG.set(k, soa); PEDAL.presas.delete(k); acorda();
     if (TEMA.on) TEMA.notas.push({ k, n: soa, t: A.currentTime, dur: null });
     const instVivo = S.vista === 'estudio' && ESTUDIO.instCanal ? ESTUDIO.instCanal : S.vista === 'partitura' && PARTITURA.instAtual ? PARTITURA.instAtual : S.av.inst;
-    motor.notaOn(k, instVivo, soa, vel, S.av.vol / 100, S.vista !== 'partitura' && S.vista !== 'estudio'); pintaTecla(n, true);
+    motor.notaOn(k, instVivo, soa, vel, S.av.vol / 100); pintaTecla(n, true);
     if (S.vista === 'partitura') PARTITURA.entrada(soa);
     if (S.vista === 'estudio') ESTUDIO.entrada(soa, vel, false);
   }
