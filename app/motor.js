@@ -357,11 +357,17 @@ const OV = (() => {
       else s.playbackRate.value = this.rate;
       if (this.lfoG && s.detune) this.lfoG.connect(s.detune);
       const real = Math.max(0.1, (this.buf.duration - 0.3 - off) / this.rate);
-      if (fade) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + XF); } else g.gain.value = 1;
-      if (this.sust) { g.gain.setValueAtTime(1, t + real - XF); g.gain.linearRampToValueAtTime(0, t + real); }
+      // Em notas agudas, a amostra pode terminar antes da sobreposição padrão.
+      const sobreposicao = Math.min(XF, real / 2);
+      if (fade) {
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(1, t + Math.min(this.sobreposicao, sobreposicao));
+      } else g.gain.value = 1;
+      if (this.sust) { g.gain.setValueAtTime(1, t + real - sobreposicao); g.gain.linearRampToValueAtTime(0, t + real); }
       s.start(t, off); s.stop(t + (this.sust ? real : this.buf.duration / this.rate) + 0.02);
       this.fontes.push(s); if (this.fontes.length > 4) this.fontes.shift();
-      this.ate = t + real - XF;
+      this.ate = t + real - sobreposicao;
+      this.sobreposicao = sobreposicao;
     }
     estender(ate) {
       if (!this.ok || !this.sust) return;
