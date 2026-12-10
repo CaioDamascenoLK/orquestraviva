@@ -88,5 +88,17 @@ assert.strictEqual(volta.notas.length, 3); assert.deepStrictEqual(volta.insts.so
     assert(xml.includes(marca), 'MusicXML sem ' + marca);
   }
 }
+// Compassos curtos e pausas invisíveis devem sobreviver à exportação.
+{
+  const P = require('../app/partitura.js'), p = P.nova();
+  p.comp = 4.5; p.formula = [9, 8]; p.compassos = 2; p.medidas = [6];
+  p.pautas[0].notas = [{ t: 0, d: 6, n: 60 }, { t: 6, d: 12, n: 62 }];
+  p.pautas[0].pausasOcultas = [{ t: 18, fim: 24 }];
+  const xml = P.musicXML(p);
+  assert(xml.includes('<measure number="1" implicit="yes">'));
+  assert(xml.includes('<time><beats>9</beats><beat-type>8</beat-type></time>'));
+  assert(xml.includes('<note print-object="no"><rest/><duration>24</duration>'));
+  assert(!xml.includes('<note><rest/>'));
+}
 console.log('tudo certo: ' + notas + ' notas compostas, ' + Object.keys(OV.INST).length + ' instrumentos');
 process.exit(0);

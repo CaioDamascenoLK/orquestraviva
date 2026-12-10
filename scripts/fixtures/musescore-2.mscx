@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<museScore version="2.06">
+  <Score>
+    <Division>480</Division>
+    <Part>
+      <Staff id="1"><StaffType group="pitched"/></Staff>
+      <trackName>Órgão</trackName>
+      <Instrument><Channel><program value="19"/></Channel></Instrument>
+    </Part>
+    <Staff id="1">
+      <VBox><Text><style>Title</style><text>Teste em 9/8</text></Text></VBox>
+      <Measure len="3/8">
+        <TimeSig><sigN>9</sigN><sigD>8</sigD></TimeSig>
+        <Chord><durationType>quarter</durationType><dots>1</dots><Note><pitch>60</pitch></Note></Chord>
+      </Measure>
+      <Measure>
+        <Chord><durationType>half</durationType><dots>1</dots><Note><pitch>62</pitch></Note></Chord>
+        <Rest><durationType>quarter</durationType><dots>1</dots><visible>0</visible></Rest>
+        <tick>720</tick>
+        <Chord><track>1</track><durationType>quarter</durationType><dots>1</dots><Note><pitch>65</pitch></Note></Chord>
+        <Rest><track>1</track><durationType>quarter</durationType><dots>1</dots></Rest>
+        <Chord><track>1</track><durationType>quarter</durationType><dots>1</dots><Note><pitch>67</pitch></Note></Chord>
+      </Measure>
+      <Measure len="3/8">
+        <Chord><durationType>quarter</durationType><dots>1</dots><Note><pitch>64</pitch></Note></Chord>
+      </Measure>
+    </Staff>
+  </Score>
+</museScore>
