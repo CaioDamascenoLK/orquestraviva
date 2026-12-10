@@ -792,13 +792,11 @@ const OV = (() => {
       this.notaOff(chave);
       if (!pronto(inst)) { carregaInst(a, inst); return; }
       const g = a.createGain(); g.gain.value = vol; g.connect(this.vivoBus().entrada);
-      // nota fora da extensão do instrumento vai pra oitava dele (tuba no Dó central ficava fina e baixinha,
-      // tímpano lá em cima virava só um estalo)
-      const [lo, hi] = INST[inst]; let nn = Math.max(0, Math.min(127, n));
-      if (hi - lo >= 12) { while (nn < lo - 2) nn += 12; while (nn > hi + 2) nn -= 12; } else nn = Math.max(lo - 5, Math.min(hi + 5, nn));
+      // A prévia e o teclado usam a altura da nota, como a reprodução da partitura.
+      const nn = Math.max(0, Math.min(127, n));
       const v = new Voz(a, g, inst, nn, a.currentTime + 0.005, vel, null);
       if (!v.ok) return;
-      v.estender(a.currentTime + 1.2); v.g = g; v.criada = Date.now(); v.inst = inst; v.n = n; v.t = a.currentTime; v.vel = vel;
+      v.estender(a.currentTime + 1.2); v.g = g; v.criada = Date.now(); v.inst = inst; v.n = nn; v.t = a.currentTime; v.vel = vel;
       this.vozesVivo.set(chave, v);
       if (!this.timerVivo) this.timerVivo = setInterval(() => { for (const [k, x] of this.vozesVivo) { if (Date.now() - x.criada > 60000) this.notaOff(k); else x.estender(this.a.currentTime + 1.2); } }, 300);
     }
