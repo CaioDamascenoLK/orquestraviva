@@ -80,41 +80,55 @@ const PARTITURA = (() => {
     fantasma: null, arrasto: null, tocando: null, ultimaEntrada: 0, ultimoT: 0, ultimoN: 64, lay: null, painel: true
   };
   const nova = (titulo = 'Partitura sem nome') => ({ id: 'p' + Date.now().toString(36), titulo, autor: '', bpm: 100, comp: 4, armadura: 0, compassos: 8, pautas: [{ inst: 'acoustic_grand_piano', clave: 'sol', mudo: false, notas: [] }] });
-  const tc = (p = E.p) => p.comp * 4;
   const limitesCompassos = new WeakMap();
   function limites(p) {
-    if (!p.medidas?.length) return [0];
+    const n = Math.max(p.medidas?.length || 0, p.mudancas?.length || 0);
+    if (!n) return [0];
     let atual = limitesCompassos.get(p);
-    if (!atual || atual.medidas !== p.medidas || atual.comp !== p.comp) {
+    if (!atual || atual.medidas !== p.medidas || atual.comp !== p.comp || atual.mudancas !== p.mudancas) {
       const inicios = [0];
-      for (const d of p.medidas) inicios.push(inicios.at(-1) + (d || tc(p)));
-      atual = { medidas: p.medidas, comp: p.comp, inicios };
+      for (let c = 0; c < n; c++) inicios.push(inicios.at(-1) + (p.medidas?.[c] || duracaoDaFormula(p, c)));
+      atual = { medidas: p.medidas, comp: p.comp, mudancas: p.mudancas, inicios };
       limitesCompassos.set(p, atual);
     }
     return atual.inicios;
   }
   function inicioCompasso(c, p = E.p) {
     const ls = limites(p), i = Math.min(c, ls.length - 1);
-    return ls[i] + (c - i) * tc(p);
+    return ls[i] + (c - i) * duracaoDaFormula(p, i);
   }
   function compassoDe(t, p = E.p) {
     if (t <= 0) return 0;
     const ls = limites(p);
     let a = 0, b = ls.length;
-    if (t >= ls.at(-1)) return ls.length - 1 + Math.floor((t - ls.at(-1)) / tc(p));
+    if (t >= ls.at(-1)) return ls.length - 1 + Math.floor((t - ls.at(-1)) / duracaoDaFormula(p, ls.length - 1));
     while (a + 1 < b) {
       const m = (a + b) >> 1;
       if (ls[m] <= t) a = m; else b = m;
     }
     return a;
   }
-  function formulaDaPartitura(p) {
+  function mudancaNoCompasso(p, c, campo) {
+    const mudancas = p.mudancas || [];
+    for (let i = Math.min(c, mudancas.length - 1); i >= 0; i--) {
+      if (mudancas[i]?.[campo] != null) return mudancas[i][campo];
+    }
+    return undefined;
+  }
+  const tonalidade = (t, p = E.p) => mudancaNoCompasso(p, compassoDe(t, p), 'armadura') ?? (p.armadura || 0);
+  function formulaDaPartitura(p, c = 0) {
+    const atual = mudancaNoCompasso(p, c, 'formula');
+    if (atual) return atual;
     if (p.formula) return p.formula;
     const d = [4, 8, 16, 32, 64].find(u => Number.isInteger(p.comp * u / 4)) || 4;
     return [p.comp * d / 4, d];
   }
-  function tempoDoCompasso(p = E.p) {
-    const [n, d] = formulaDaPartitura(p);
+  function duracaoDaFormula(p, c) {
+    const [n, d] = formulaDaPartitura(p, c);
+    return n * 16 / d;
+  }
+  function tempoDoCompasso(p = E.p, c = 0) {
+    const [n, d] = formulaDaPartitura(p, c);
     return d === 8 && n >= 6 && n % 3 === 0 ? 6 : 16 / d;
   }
   const durAtual = () => E.ponto && E.dur > PASSO_MIN ? E.dur * 1.5 : E.dur;
@@ -127,7 +141,7 @@ const PARTITURA = (() => {
   const pautaDe = nota => E.p.pautas.findIndex(pt => pt.notas.includes(nota));
 
   /* ---------- desfazer ---------- */
-  const foto = () => JSON.stringify({ pautas: E.p.pautas, compassos: E.p.compassos, comp: E.p.comp, medidas: E.p.medidas || null, formula: E.p.formula || null, bpm: E.p.bpm, armadura: E.p.armadura, titulo: E.p.titulo, autor: E.p.autor });
+  const foto = () => JSON.stringify({ pautas: E.p.pautas, compassos: E.p.compassos, comp: E.p.comp, medidas: E.p.medidas || null, formula: E.p.formula || null, barras: E.p.barras || null, mudancas: E.p.mudancas || null, andamentos: E.p.andamentos || null, bpm: E.p.bpm, armadura: E.p.armadura, titulo: E.p.titulo, autor: E.p.autor });
   function guarda() { E.hist.push(foto()); if (E.hist.length > 300) E.hist.shift(); E.fut = []; }
   function volta(de, para) {
     if (!de.length) return false;
@@ -187,9 +201,9 @@ const PARTITURA = (() => {
   // uma nota de qualquer duração vira figuras escritas ligadas: corta na barra e, dentro do compasso,
   // em figuras que existem (de preferência começando no tempo)
   function pedacos(x) {
-    const tempo = tempoDoCompasso(), out = []; let t = x.t; const fim = x.t + x.d;
+    const out = []; let t = x.t; const fim = x.t + x.d;
     while (t < fim) {
-      const c = compassoDe(t), ini = inicioCompasso(c), ate = Math.min(fim, inicioCompasso(c + 1));
+      const c = compassoDe(t), tempo = tempoDoCompasso(E.p, c), ini = inicioCompasso(c), ate = Math.min(fim, inicioCompasso(c + 1));
       let r = t;
       while (r < ate) {
         let v;
@@ -205,10 +219,10 @@ const PARTITURA = (() => {
     return out;
   }
   let PED = new Map();
-  const pedDe = x => { let l = PED.get(x); if (!l || l.d !== x.d || l.t !== x.t || l.medidas !== E.p.medidas || l.comp !== E.p.comp) { l = pedacos(x); l.d = x.d; l.t = x.t; l.medidas = E.p.medidas; l.comp = E.p.comp; PED.set(x, l); } return l; };
+  const pedDe = x => { let l = PED.get(x); if (!l || l.d !== x.d || l.t !== x.t || l.medidas !== E.p.medidas || l.mudancas !== E.p.mudancas || l.comp !== E.p.comp) { l = pedacos(x); l.d = x.d; l.t = x.t; l.medidas = E.p.medidas; l.mudancas = E.p.mudancas; l.comp = E.p.comp; PED.set(x, l); } return l; };
   // pausas de uma pauta num compasso: [{ t, d, inteira }]
   function pausasDe(pt, c) {
-    const ini = inicioCompasso(c), fim = inicioCompasso(c + 1), tempo = tempoDoCompasso(), out = [];
+    const ini = inicioCompasso(c), fim = inicioCompasso(c + 1), tempo = tempoDoCompasso(E.p, c), out = [];
     const ocup = pt.notas.filter(x => x.t < fim && x.t + x.d > ini);
     if (!ocup.length && !(pt.pausasOcultas || []).some(r => r.t < fim && r.fim > ini)) return [{ t: ini, d: fim - ini, inteira: true }];
     let p = ini;
@@ -243,7 +257,7 @@ const PARTITURA = (() => {
   }
   // acidentes de um compasso: Map(nota -> glifo ou null), lembrando o que já foi alterado dentro do compasso
   function acidentesDe(pt, c) {
-    const ini = inicioCompasso(c), fim = inicioCompasso(c + 1), k = E.p.armadura || 0, arm = alteraArmadura(k), estado = new Map(), out = new Map();
+    const ini = inicioCompasso(c), fim = inicioCompasso(c + 1), k = tonalidade(ini), arm = alteraArmadura(k), estado = new Map(), out = new Map();
     for (const x of pt.notas) {
       if (x.t < ini || x.t >= fim) continue; // nota que só passa por aqui ligada não leva acidente
       const g = grafia(x.n, x.e, k), chave = g.dd, atual = estado.has(chave) ? estado.get(chave) : arm[g.letra];
@@ -254,8 +268,13 @@ const PARTITURA = (() => {
   }
   const larguraCol = g => (12 + 23 * Math.pow(g / 4, 0.58)) * 1.08;
 
+  function letrasDaPauta(pt, ini, fim) {
+    return pt.notas.filter(n => n.t >= ini && n.t < fim).flatMap(n => (n.letras || []).map(l => ({ ...l, t: n.t })));
+  }
+  const letraVisivel = l => l.texto + (l.silaba === 'begin' || l.silaba === 'middle' ? '‐' : '');
+
   function layout() {
-    const p = E.p, nc = p.compassos, np = p.pautas.length, k = Math.abs(p.armadura || 0);
+    const p = E.p, nc = p.compassos, np = p.pautas.length;
     const med = [];
     for (let c = 0; c < nc; c++) {
       const ini = inicioCompasso(c), fim = inicioCompasso(c + 1), T = fim - ini, cols = new Set([0]), espacos = new Map(), pausas = [], acids = [];
@@ -272,23 +291,34 @@ const PARTITURA = (() => {
           }
         }
       });
-      const lista = [...cols].sort((a, b) => a - b), ws = lista.map((t, i) => larguraCol((lista[i + 1] ?? T) - t) + (espacos.get(t) || 0));
-      med.push({ c, ini, fim, cols: lista, ws, espacos, pausas, acids, nat: 14 + ws.reduce((a, b) => a + b, 0) });
+      const letras = new Map();
+      for (const pt of p.pautas) for (const l of letrasDaPauta(pt, ini, fim)) {
+        const t = l.t - ini;
+        letras.set(t, Math.max(letras.get(t) || 0, letraVisivel(l).length * 6 + 5));
+      }
+      const lista = [...cols].sort((a, b) => a - b);
+      const ws = lista.map((t, i) => Math.max(larguraCol((lista[i + 1] ?? T) - t), letras.get(t) || 0) + (espacos.get(t) || 0));
+      const mudanca = p.mudancas?.[c];
+      const mostra = c > 0 && (mudanca?.formula || mudanca?.armadura != null);
+      const margem = mostra ? 10 + Math.max(18, Math.abs(mudanca.armadura ?? 0) * SP)
+        + (mudanca.formula ? 22 : 0) : 0;
+      med.push({ c, ini, fim, margem, cols: lista, ws, espacos, pausas, acids,
+        nat: 14 + margem + ws.reduce((a, b) => a + b, 0) });
     }
     // empacota em sistemas
-    const cabecalho = (primeiro) => 12 + 3.4 * SP + k * 1.05 * SP + (primeiro ? 3.2 * SP : 0.6 * SP);
+    const cabecalho = (primeiro, ini) => 12 + 3.4 * SP + Math.abs(tonalidade(ini, p)) * 1.05 * SP + (primeiro ? 3.2 * SP : 0.6 * SP);
     const nomes = np > 1 || p.pautas[0].inst !== 'acoustic_grand_piano';
     const sistemas = [];
     let i = 0;
     while (i < nc) {
-      const primeiro = !sistemas.length, xIni = MARG_E + (nomes ? (primeiro ? 64 : 34) : 0), cab = cabecalho(primeiro), util = LARG - MARG_D - xIni - cab;
+      const primeiro = !sistemas.length, xIni = MARG_E + (nomes ? (primeiro ? 64 : 34) : 0), cab = cabecalho(primeiro, med[i].ini), util = LARG - MARG_D - xIni - cab;
       const ms = []; let soma = 0;
       while (i < nc && (soma + med[i].nat <= util || !ms.length)) { soma += med[i].nat; ms.push(med[i]); i++; }
       let f = util / soma; const ultimo = i >= nc;
       if (ultimo && f > 1.35) f = Math.max(1, Math.min(f, 1.35));
       let x = xIni + cab;
       for (const m of ms) {
-        m.x0 = x; m.larg = m.nat * f; m.xs = []; let cx = x + 10 * f;
+        m.x0 = x; m.larg = m.nat * f; m.xs = []; let cx = x + (10 + m.margem) * f;
         m.cols.forEach((t, j) => { m.xs.push(cx + (m.espacos.get(t) || 0) * f); cx += m.ws[j] * f; });
         x += m.larg;
       }
@@ -302,17 +332,20 @@ const PARTITURA = (() => {
         let cima = 2.6 * SP, baixo = 2.6 * SP;
         for (const x of pt.notas) {
           if (x.t + x.d <= ini || x.t >= fim) continue;
-          const dd = grafia(x.n, x.e, p.armadura).dd, off = (dd - base) * SP / 2; // acima da linha de baixo
+          const dd = grafia(x.n, x.e, tonalidade(x.t, p)).dd, off = (dd - base) * SP / 2; // acima da linha de baixo
           cima = Math.max(cima, off - ALT + 4 * SP); baixo = Math.max(baixo, -off + 4 * SP);
         }
         const notas = pt.notas.filter(x => x.t >= ini && x.t < fim);
         const temTrecho = cat => EX.porCategoria(pt, cat).some(r => r.t < fim && r.fim > ini);
         const marcas = notas.some(x => Object.entries(x.marcas || {}).some(([cat, tipo]) => cat !== 'dinamica' && tipo !== 'apogiatura'));
         const dinamica = notas.some(x => x.marcas?.dinamica);
+        const estrofes = [...new Set(letrasDaPauta(pt, ini, fim).map(l => l.estrofe))].sort((a, b) => a - b);
+        const barras = pi === 0 && s.ms.some(m => p.barras?.[m.c]?.casa?.length);
+        const andamento = pi === 0 && (p.andamentos || []).some(a => a.t >= ini && a.t < fim);
         const faixaCima = Math.min(cima, 12 * SP), faixaBaixo = Math.min(baixo, 12 * SP);
-        return { faixaCima, faixaBaixo,
-          cima: faixaCima + (temTrecho('andamento') ? 6 * SP : temTrecho('frase') ? 5 * SP : marcas ? 3 * SP : 0),
-          baixo: faixaBaixo + (dinamica ? 2 * SP : 0) + (temTrecho('volume') ? 2 * SP : 0) };
+        return { faixaCima, faixaBaixo, estrofes,
+          cima: (barras ? 3 * SP : 0) + (andamento ? 2 * SP : 0) + faixaCima + (temTrecho('andamento') ? 6 * SP : temTrecho('frase') ? 5 * SP : marcas ? 5 * SP : 0),
+          baixo: faixaBaixo + estrofes.length * 1.65 * SP + (dinamica ? 2 * SP : 0) + (temTrecho('volume') ? 2 * SP : 0) };
       });
       s.y = [];
       s.pautas.forEach((q, pi) => { y += pi === 0 ? q.cima : Math.max(5 * SP, s.pautas[pi - 1].baixo + q.cima); s.y.push(y); y += ALT; });
@@ -366,7 +399,7 @@ const PARTITURA = (() => {
 
   function desenha() {
     if (!svg || !E.p) return;
-    const p = E.p, L = E.lay = layout(), [numerador, denominador] = formulaDaPartitura(p), k = p.armadura || 0;
+    const p = E.p, L = E.lay = layout();
     ELS.clear(); alvosNotas = []; if (PED.size > 20000) PED = new Map();
     svg.innerHTML = '';
     svg.setAttribute('viewBox', `0 0 ${LARG} ${L.altura}`);
@@ -379,6 +412,7 @@ const PARTITURA = (() => {
 
     const fundo = el('g', {}, svg), corpo = el('g', {}, svg), topo = el('g', {}, svg);
     L.sistemas.forEach((s, si) => {
+      const k = tonalidade(s.ms[0].ini, p), [numerador, denominador] = formulaDaPartitura(p, s.ms[0].c);
       // pautas
       p.pautas.forEach((pt, pi) => {
         const y0 = s.y[pi];
@@ -401,9 +435,28 @@ const PARTITURA = (() => {
         const xf = m.x0 + m.larg, ult = m.c === p.compassos - 1;
         if (ult) { el('line', { x1: xf - 6, x2: xf - 6, y1: yA, y2: yB, class: 'barra' }, fundo); el('rect', { x: xf - 3, y: yA, width: 3.5, height: yB - yA, class: 'barra-fim' }, fundo); }
         else el('line', { x1: xf, x2: xf, y1: yA, y2: yB, class: 'barra' }, fundo);
+        if (m.margem) {
+          const mudanca = p.mudancas[m.c];
+          p.pautas.forEach((pt, pi) => {
+            let x = m.x0 + 5;
+            if (mudanca.armadura != null) {
+              const k = mudanca.armadura, pos = k > 0 ? POS_SUST : POS_BEM, desl = pt.clave === 'fa' ? -14 : 0;
+              if (!k) { gl(fundo, x, s.y[pi] + 2 * SP, G.bequadro, 'g'); x += 13; }
+              for (let i = 0; i < Math.abs(k); i++) {
+                gl(fundo, x, yDe(si, pi, pos[i] + desl), k > 0 ? G.sust : G.bemol, 'g'); x += SP;
+              }
+            }
+            if (mudanca.formula) {
+              const [n, d] = mudanca.formula;
+              gl(fundo, x + 2, s.y[pi] + SP, G.num(n), 'g');
+              gl(fundo, x + 2, s.y[pi] + 3 * SP, G.num(d), 'g');
+            }
+          });
+        }
         // área do compasso (pra realçar ao passar o mouse e pro menu)
         el('rect', { x: m.x0, y: s.topo, width: m.larg, height: s.fundo - s.topo, class: 'area-comp', 'data-c': m.c }, fundo);
       }
+      desenhaBarras(fundo, s, p);
       gl(fundo, s.ms[0].x0 + 2, yA - 1.4 * SP, String(s.ms[0].c + 1), 'num-comp');
       // conteúdo
       p.pautas.forEach((pt, pi) => desenhaPauta(corpo, si, pi, s));
@@ -416,6 +469,31 @@ const PARTITURA = (() => {
     E.camadaTopo = topo;
     desenhaFantasma(); desenhaLaco();
     atualizaStatus();
+  }
+  function desenhaBarras(g, s, p) {
+    const y = s.y[0], yb = s.y.at(-1) + ALT;
+    for (const m of s.ms) {
+      const repeticao = p.barras?.[m.c];
+      if (!repeticao) continue;
+      for (const [tipo, x, lado] of [['inicio', m.x0, 1], ['repetir', m.x0 + m.larg, -1]]) {
+        if (!repeticao[tipo]) continue;
+        el('line', { x1: x + lado * 3, x2: x + lado * 3, y1: y, y2: yb, class: 'barra-fim', 'stroke-width': 3 }, g);
+        for (const py of s.y) for (const off of [1.5, 2.5]) el('circle', { cx: x + lado * 8, cy: py + SP * off,
+          r: 1.5, class: 'expr-texto', 'data-repeticao': tipo }, g);
+      }
+      if (repeticao.casa?.length) {
+        const yy = s.topo + 10, direita = m.x0 + m.larg;
+        const anterior = p.barras?.[m.c - 1]?.casa, proxima = p.barras?.[m.c + 1]?.casa;
+        const igual = casa => casa?.join(',') === repeticao.casa.join(',');
+        const comeca = !igual(anterior) || m === s.ms[0], termina = !igual(proxima);
+        const d = `M${m.x0},${yy + (comeca ? 7 : 0)} V${yy} H${direita}` + (termina ? ' v7' : '');
+        el('path', { d, class: 'expr-traco', 'data-casa': repeticao.casa.join(',') }, g);
+        if (comeca) gl(g, m.x0 + 4, yy + 12, repeticao.casa.join(', ') + '.', 'letra-nota');
+      }
+    }
+    for (const a of p.andamentos || []) if (a.t >= s.ms[0].ini && a.t < s.ms.at(-1).fim) {
+      gl(g, xDe(a.t), y - s.pautas[0].faixaCima - SP, '♩ = ' + a.bpm, 'andamento', { 'data-bpm': a.bpm });
+    }
   }
   const abrevia = n => n.split(' ').map(w => w.length > 4 ? w.slice(0, 3) + '.' : w).join(' ');
 
@@ -442,9 +520,9 @@ const PARTITURA = (() => {
       if (pontuada(r.d)) gl(g, x + 1.5 * SP, y0 + 1.5 * SP, G.ponto, 'g pausa');
     }
     // figuras curtas ligadas por barras dentro de cada tempo
-    const barras = [], passos = tempoDoCompasso(); let atual = null;
+    const barras = []; let atual = null;
     for (const gr of grupos) {
-      const f = baseFig(gr.d), inicio = inicioCompasso(compassoDe(gr.t));
+      const f = baseFig(gr.d), c = compassoDe(gr.t), inicio = inicioCompasso(c), passos = tempoDoCompasso(p, c);
       const tempo = inicio + Math.floor((gr.t - inicio) / passos) * passos;
       if (f <= 2) {
         if (atual && atual.tempo === tempo && atual.fim === gr.t) { atual.gs.push(gr); atual.fim = gr.t + gr.d; }
@@ -453,13 +531,13 @@ const PARTITURA = (() => {
     }
     const emBarra = new Map();
     for (const b of barras) if (b.gs.length > 1) {
-      const dds = b.gs.flatMap(gr => gr.ns.map(x => grafia(x.n, x.e, p.armadura).dd)), media = dds.reduce((a, v) => a + v, 0) / dds.length;
+      const dds = b.gs.flatMap(gr => gr.ns.map(x => grafia(x.n, x.e, tonalidade(x.t, p)).dd)), media = dds.reduce((a, v) => a + v, 0) / dds.length;
       b.dir = media >= meio ? 'baixo' : 'cima';
       for (const gr of b.gs) emBarra.set(gr, b);
     }
     for (const gr of grupos) {
       const d = gr.d, fig = baseFig(d), xBase = xDe(gr.t), ac = E.lay.med[compassoDe(gr.t)].acids[pi];
-      const ds = gr.ns.map(x => grafia(x.n, x.e, p.armadura).dd), media = ds.reduce((a, v) => a + v, 0) / ds.length;
+      const ds = gr.ns.map(x => grafia(x.n, x.e, tonalidade(x.t, p)).dd), media = ds.reduce((a, v) => a + v, 0) / ds.length;
       const barra = emBarra.get(gr), dir = fig === 16 ? null : barra ? barra.dir : (media >= meio ? 'baixo' : 'cima');
       const ordem = ds.map((dd, i) => [dd, i]).sort((a, b) => a[0] - b[0]), desloca = new Set();
       for (let q = 1; q < ordem.length; q++) if (ordem[q][0] - ordem[q - 1][0] === 1 && !desloca.has(ordem[q - 1][1])) desloca.add(dir === 'baixo' ? ordem[q - 1][1] : ordem[q][1]);
@@ -532,6 +610,15 @@ const PARTITURA = (() => {
       if (!q.primeiro && !posPedaco.has(lista[q.i - 1])) curva(s.ms[0].x0 - 8, pp.x - 1, pp.y, baixo, sel); // vem do sistema anterior
     }
     desenhaExpressao(g, s, pt, pi);
+    const { estrofes } = s.pautas[pi];
+    const impressas = new Set();
+    letrasDaPauta(pt, ini, fim).forEach(l => {
+      const chave = l.t + ':' + l.estrofe + ':' + l.texto;
+      if (impressas.has(chave)) return;
+      impressas.add(chave);
+      gl(g, xDe(l.t), yB + s.pautas[pi].faixaBaixo + (3 + estrofes.indexOf(l.estrofe) * 1.65) * SP,
+        letraVisivel(l), 'letra-nota', { 'data-estrofe': l.estrofe });
+    });
   }
 
   function desenhaExpressao(g, s, pt, pi) {
@@ -543,7 +630,7 @@ const PARTITURA = (() => {
       if (n.t < ini || n.t >= fim) continue;
       Object.entries(n.marcas || {}).forEach(([categoria, tipo]) => {
         if (tipo === 'apogiatura') {
-          const dd = grafia(vizinha(n, 1, E.p.armadura), undefined, E.p.armadura).dd;
+          const k = tonalidade(n.t), dd = grafia(vizinha(n, 1, k), undefined, k).dd;
           const ay = y + ALT - (dd - base) * SP / 2, ax = xDe(n.t) - 20;
           for (let l = base - 2; l >= dd; l -= 2) {
             const linha = y + ALT - (l - base) * SP / 2;
@@ -560,8 +647,8 @@ const PARTITURA = (() => {
         if (!marca || desenhados.has(chave)) return;
         desenhados.add(chave);
         const ey = { dinamica: baixo, ataque: topo + SP, articulacao: topo + 2.2 * SP,
-          pausa: topo - 0.4 * SP, ornamento: topo - 2 * SP }[categoria];
-        const classe = tipo === 'sfz' || categoria === 'dinamica' ? 'expr-texto' : 'g expr-glifo';
+          pausa: topo - 0.4 * SP, respiracao: topo, tecnica: topo - 3.5 * SP, ornamento: topo - 2 * SP }[categoria];
+        const classe = tipo === 'sfz' || categoria === 'dinamica' || tipo === 'arco' || tipo === 'pizzicato' ? 'expr-texto' : 'g expr-glifo';
         const e = gl(g, xDe(n.t) + CAB / 2, ey, marca[1], classe, { 'text-anchor': 'middle', 'data-expressao': tipo });
         el('title', {}, e).textContent = marca[0];
       });
@@ -600,13 +687,13 @@ const PARTITURA = (() => {
     for (let l = base + 10; l <= f.dd; l += 2) el('line', { x1: x - 0.4 * SP, x2: x + CAB + 0.4 * SP, y1: yB - (l - base) * SP / 2, y2: yB - (l - base) * SP / 2, class: 'linha' }, g);
     const fig = baseFig(durAtual());
     gl(g, x, y, fig === 16 ? G.inteira : fig === 8 ? G.minima : G.preta, 'g');
-    const n = notaDe(f.dd);
-    if (E.acid != null || grafia(n.n, n.e, E.p.armadura).alt !== 0 && E.acid != null) gl(g, x - 1.25 * SP, y, E.acid === 1 ? G.sust : E.acid === -1 ? G.bemol : G.bequadro, 'g');
-    gl(g, x + CAB / 2, y0 - 2.6 * SP, nomeNota(n.n, n.e, E.p.armadura), 'rotulo-nota', { 'text-anchor': 'middle' });
+    const n = notaDe(f.dd, f.t);
+    if (E.acid != null || grafia(n.n, n.e, tonalidade(f.t)).alt !== 0 && E.acid != null) gl(g, x - 1.25 * SP, y, E.acid === 1 ? G.sust : E.acid === -1 ? G.bemol : G.bequadro, 'g');
+    gl(g, x + CAB / 2, y0 - 2.6 * SP, nomeNota(n.n, n.e, tonalidade(f.t)), 'rotulo-nota', { 'text-anchor': 'middle' });
   }
   // altura escolhida no modo escrever: a linha/espaço + armadura (ou o acidente escolhido)
-  function notaDe(dd) {
-    const nat = naturalDe(dd), arm = alteraArmadura(E.p.armadura || 0)[nat.letra], alt = E.acid != null ? E.acid : arm;
+  function notaDe(dd, t = E.cursor.t) {
+    const nat = naturalDe(dd), arm = alteraArmadura(tonalidade(t))[nat.letra], alt = E.acid != null ? E.acid : arm;
     return { n: nat.n + alt, e: alt === 0 ? undefined : alt };
   }
   function desenhaLaco() {
@@ -635,13 +722,13 @@ const PARTITURA = (() => {
       const pt = E.p.pautas[perto.pi]; soa(pt.inst, perto.nota.n, perto.nota.d);
       E.cursor = { pauta: perto.pi, t: perto.nota.t + perto.nota.d }; E.ultimoN = perto.nota.n;
       const a = alvo(p, 1);
-      E.arrasto = { tipo: 'move', p0: p, a0: a, lay: E.lay, dx: p.x - xDe(perto.nota.t), ref: perto.nota, orig: [...E.sel].map(x => ({ x, t: x.t, n: x.n, e: x.e, dd: grafia(x.n, x.e, E.p.armadura).dd, pi: pautaDe(x) })), mexeu: false, ultimoSom: perto.nota.n };
+      E.arrasto = { tipo: 'move', p0: p, a0: a, lay: E.lay, dx: p.x - xDe(perto.nota.t), ref: perto.nota, orig: [...E.sel].map(x => ({ x, t: x.t, n: x.n, e: x.e, dd: grafia(x.n, x.e, tonalidade(x.t)).dd, pi: pautaDe(x) })), mexeu: false, ultimoSom: perto.nota.n };
       acendeSel(); sincronizaPainel(); atualizaStatus();
       return;
     }
     const a = alvo(p);
     if (E.modo === 'esc' && a) {
-      const n = notaDe(a.dd), d = durAtual();
+      const n = notaDe(a.dd, a.t), d = durAtual();
       editar(() => {
         const nota = escreve(a.pi, a.t, n.n, d, n.e);
         E.sel.clear(); E.sel.add(nota); E.cursor = { pauta: a.pi, t: a.t + nota.d }; E.ultimoN = n.n;
@@ -683,10 +770,10 @@ const PARTITURA = (() => {
       const dtG = tNovo0 - ref.t;
       if (!a.mexeu && Math.abs(passos) < 1 && Math.abs(p.x - a.p0.x) < 6) return;
       if (!a.mexeu) { guarda(); a.mexeu = true; }
-      const minT = Math.min(...a.orig.map(o => o.t)), arm = alteraArmadura(E.p.armadura || 0);
+      const minT = Math.min(...a.orig.map(o => o.t));
       const dT = Math.max(-minT, dtG);
       for (const o of a.orig) {
-        const dd = o.dd + passos, nat = naturalDe(dd), alt = passos === 0 ? null : arm[nat.letra];
+        const dd = o.dd + passos, nat = naturalDe(dd), alt = passos === 0 ? null : alteraArmadura(tonalidade(o.t + dT))[nat.letra];
         if (passos === 0) { o.x.n = o.n; if (o.e != null) o.x.e = o.e; else delete o.x.e; }
         else { o.x.n = nat.n + alt; if (alt) o.x.e = alt; else delete o.x.e; }
         o.x.t = o.t + dT;
@@ -718,6 +805,13 @@ const PARTITURA = (() => {
     menuFecha();
     const ini = inicioCompasso(c), fim = inicioCompasso(c + 1), itens = [
       ['Colar aqui', () => { E.cursor = { pauta: a.pi, t: ini }; colar(); }, !E.clip],
+      ['Início de repetição', () => alternaBarra(c, 'inicio', true)],
+      ['Fim de repetição (2 voltas)', () => alternaBarra(c, 'repetir', 2)],
+      ['Casa de 1ª volta', () => alternaBarra(c, 'casa', [1])],
+      ['Casa de 2ª volta', () => alternaBarra(c, 'casa', [2])],
+      ['Mudança de andamento…', () => mudaAndamento(c)],
+      ['Mudança de tonalidade…', () => mudaTonalidade(c)],
+      ['Mudança de fórmula de compasso…', () => mudaFormula(c)],
       ['Inserir compasso antes', () => insereCompasso(c)],
       ['Inserir compasso depois', () => insereCompasso(c + 1)],
       ['Limpar compasso', () => editar(() => { for (const pt of E.p.pautas) pt.notas = pt.notas.filter(x => x.t < ini || x.t >= fim); E.sel.clear(); })],
@@ -730,8 +824,56 @@ const PARTITURA = (() => {
     menuEl.style.left = Math.min(ev.clientX, innerWidth - r.width - 8) + 'px'; menuEl.style.top = Math.min(ev.clientY, innerHeight - r.height - 8) + 'px';
     menuEl.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const f = itens[+b.dataset.i][1]; menuFecha(); f(); });
   }
+  function alternaBarra(c, campo, valor) {
+    editar(() => {
+      const barras = E.p.barras || [], barra = { ...barras[c] };
+      if (String(barra[campo]) === String(valor)) delete barra[campo]; else barra[campo] = valor;
+      E.p.barras = Array.from({ length: Math.max(barras.length, c + 1) }, (_, i) => i === c ? barra : barras[i] || null);
+    });
+  }
+  function mudaAndamento(c) {
+    const t = inicioCompasso(c), andamentos = E.p.andamentos || [];
+    const atual = t === 0 ? E.p.bpm : andamentos.find(a => a.t === t)?.bpm;
+    const valor = prompt('Andamento em semínimas por minuto. Deixe vazio para retirar a mudança.', atual ?? '');
+    if (valor == null) return;
+    const n = Number(valor);
+    if (valor.trim() && (!Number.isFinite(n) || n < 20 || n > 300)) return aviso('Use um andamento entre 20 e 300.');
+    editar(() => {
+      E.p.andamentos = andamentos.filter(a => a.t !== t);
+      if (valor.trim() && t === 0) E.p.bpm = n;
+      else if (valor.trim()) E.p.andamentos.push({ t, bpm: n });
+      E.p.andamentos.sort((a, b) => a.t - b.t);
+    });
+  }
+  function mudaTonalidade(c) {
+    if (c === 0) return aviso('Use Tonalidade no painel para mudar a armadura inicial.');
+    const atual = E.p.mudancas?.[c]?.armadura;
+    const valor = prompt('Armadura: de −7 bemóis a 7 sustenidos. Use 0 para Dó maior ou deixe vazio para retirar a mudança.', atual ?? '');
+    if (valor == null) return;
+    const n = Number(valor);
+    if (valor.trim() && (!Number.isInteger(n) || n < -7 || n > 7)) return aviso('Use um inteiro de -7 a 7.');
+    editar(() => registraMudanca(E.p, c, { armadura: valor.trim() ? n : null }));
+  }
+  function mudaFormula(c) {
+    const p = E.p, atual = formulaDaPartitura(p, c);
+    const valor = prompt('Digite a fórmula do compasso, como 3/4 ou 6/8. Deixe vazio para retirar a mudança.', atual.join('/'));
+    if (valor == null) return;
+    const m = /^(\d+)\/(1|2|4|8|16|32|64)$/.exec(valor.trim());
+    if (valor.trim() && (!m || +m[1] < 1 || +m[1] > 32)) return aviso('Use uma fórmula como 3/4, 6/8 ou 9/8.');
+    if (!c && !m) return aviso('Escolha uma fórmula para o primeiro compasso.');
+    const medidas = Array.from({ length: p.compassos }, (_, i) => {
+      const d = inicioCompasso(i + 1) - inicioCompasso(i);
+      return d === duracaoDaFormula(p, i) ? null : d;
+    });
+    editar(() => {
+      const formula = m ? [+m[1], +m[2]] : null;
+      if (c) registraMudanca(p, c, { formula });
+      else { p.formula = formula; p.comp = formula[0] * 4 / formula[1]; }
+      p.medidas = medidas;
+    });
+  }
   function insereCompasso(c) {
-    const p = E.p, ini = inicioCompasso(c), d = tc();
+    const p = E.p, ini = inicioCompasso(c), d = duracaoDaFormula(p, Math.max(0, c - 1));
     editar(() => {
       for (const pt of p.pautas) {
         for (const x of pt.notas) if (x.t >= ini) x.t += d;
@@ -741,7 +883,10 @@ const PARTITURA = (() => {
           return [{ t: r.t, fim: ini }, { t: ini + d, fim: r.fim + d }];
         });
       }
-      if (p.medidas && c < p.medidas.length) p.medidas = [...p.medidas.slice(0, c), null, ...p.medidas.slice(c)];
+      if (p.medidas && c < p.medidas.length) p.medidas = [...p.medidas.slice(0, c), d, ...p.medidas.slice(c)];
+      if (p.barras && c < p.barras.length) p.barras = [...p.barras.slice(0, c), null, ...p.barras.slice(c)];
+      if (p.mudancas && c < p.mudancas.length) p.mudancas = [...p.mudancas.slice(0, c), null, ...p.mudancas.slice(c)];
+      if (p.andamentos) p.andamentos = p.andamentos.map(a => a.t >= ini ? { ...a, t: a.t + d } : a);
       p.compassos++;
     });
   }
@@ -758,6 +903,10 @@ const PARTITURA = (() => {
         }
       }
       if (p.medidas && c < p.medidas.length) p.medidas = p.medidas.filter((_, i) => i !== c);
+      if (p.barras) p.barras = p.barras.filter((_, i) => i !== c);
+      if (p.mudancas) p.mudancas = p.mudancas.filter((_, i) => i !== c);
+      if (p.andamentos) p.andamentos = p.andamentos.filter(a => a.t < ini || a.t >= fim)
+        .map(a => a.t >= fim ? { ...a, t: a.t - d } : a);
       p.compassos--; E.sel.clear();
       if (E.cursor.t >= inicioCompasso(p.compassos)) E.cursor.t = 0;
     });
@@ -767,10 +916,9 @@ const PARTITURA = (() => {
   function apagaSel() { if (!E.sel.size) return; editar(() => { for (const pt of E.p.pautas) pt.notas = pt.notas.filter(x => !E.sel.has(x)); E.sel.clear(); }); }
   function transpoe(semis, diatonico) {
     if (!E.sel.size) return;
-    const arm = alteraArmadura(E.p.armadura || 0);
     editar(() => {
       for (const x of E.sel) {
-        if (diatonico) { const g = grafia(x.n, x.e, E.p.armadura), nat = naturalDe(g.dd + diatonico), alt = arm[nat.letra]; x.n = nat.n + alt; if (alt) x.e = alt; else delete x.e; }
+        if (diatonico) { const g = grafia(x.n, x.e, tonalidade(x.t)), nat = naturalDe(g.dd + diatonico), alt = alteraArmadura(tonalidade(x.t))[nat.letra]; x.n = nat.n + alt; if (alt) x.e = alt; else delete x.e; }
         else { x.n = Math.max(12, Math.min(115, x.n + semis)); if (Math.abs(semis) === 1) x.e = semis; else delete x.e; }
       }
     });
@@ -806,7 +954,7 @@ const PARTITURA = (() => {
   function mudaAcidente(a) {
     // com notas escolhidas, altera elas; senão vale pra próxima nota escrita
     if (E.sel.size) {
-      editar(() => { for (const x of E.sel) { const g = grafia(x.n, x.e, E.p.armadura), nat = naturalDe(g.dd); x.n = nat.n + a; if (a) x.e = a; else delete x.e; } });
+      editar(() => { for (const x of E.sel) { const g = grafia(x.n, x.e, tonalidade(x.t)), nat = naturalDe(g.dd); x.n = nat.n + a; if (a) x.e = a; else delete x.e; } });
       const x = [...E.sel][0]; soa(E.p.pautas[pautaDe(x)].inst, x.n, x.d);
     } else { E.acid = E.acid === a ? null : a; renderBarra(); desenhaFantasma(); }
   }
@@ -814,7 +962,7 @@ const PARTITURA = (() => {
     if (!E.sel.size) return aviso('Escolha as notas primeiro (clique, Shift+clique ou arraste um retângulo).');
     const ns = [...E.sel].map(x => ({ x, pi: pautaDe(x) })), t0 = Math.min(...ns.map(q => q.x.t)), p0 = Math.min(...ns.map(q => q.pi));
     const fim = Math.max(...ns.map(q => q.x.t + q.x.d));
-    E.clip = { notas: ns.map(q => ({ t: q.x.t - t0, d: q.x.d, n: q.x.n, e: q.x.e, marcas: q.x.marcas && { ...q.x.marcas }, trechos: q.x.trechos && { ...q.x.trechos }, dp: q.pi - p0 })), dur: fim - t0 };
+    E.clip = { notas: ns.map(q => ({ t: q.x.t - t0, d: q.x.d, n: q.x.n, e: q.x.e, letras: q.x.letras, marcas: q.x.marcas && { ...q.x.marcas }, trechos: q.x.trechos && { ...q.x.trechos }, dp: q.pi - p0 })), dur: fim - t0 };
     if (cortar) apagaSel(); else aviso(ns.length + ' nota' + (ns.length > 1 ? 's copiadas' : ' copiada') + '.');
     E.cursor = { pauta: p0, t: fim };
   }
@@ -825,7 +973,7 @@ const PARTITURA = (() => {
       const pautas = new Set(cl.notas.map(q => pauta + q.dp).filter(pi => pi < E.p.pautas.length));
       for (const pi of pautas) E.p.pautas[pi].notas = E.p.pautas[pi].notas.filter(x => x.t < t || x.t >= t + cl.dur);
       E.sel.clear();
-      for (const q of cl.notas) { const pi = pauta + q.dp; if (pi >= E.p.pautas.length) continue; const x = { t: t + q.t, d: q.d, n: q.n }; if (q.e != null) x.e = q.e; if (q.marcas) x.marcas = { ...q.marcas }; if (q.trechos) x.trechos = { ...q.trechos }; E.p.pautas[pi].notas.push(x); E.sel.add(x); }
+      for (const q of cl.notas) { const pi = pauta + q.dp; if (pi >= E.p.pautas.length) continue; const x = { t: t + q.t, d: q.d, n: q.n }; if (q.e != null) x.e = q.e; if (q.letras) x.letras = q.letras.map(l => ({ ...l })); if (q.marcas) x.marcas = { ...q.marcas }; if (q.trechos) x.trechos = { ...q.trechos }; E.p.pautas[pi].notas.push(x); E.sel.add(x); }
       E.cursor = { pauta, t: t + cl.dur };
     });
   }
@@ -867,6 +1015,31 @@ const PARTITURA = (() => {
   // Agenda as notas aos poucos (0,8 s à frente), não a peça inteira de uma vez: uma partitura grande
   // viraria milhares de sons agendados, e parar não teria como cancelar. Cada "tocar" ganha um número;
   // se parar enquanto os sons carregam, o pedido velho é ignorado.
+  function planoDaPartitura(p, opcoes = {}) {
+    const { inicio = 0 } = opcoes;
+    const { tempo, lista } = EX.eventos(p, { ...opcoes, inicio: 0, vizinha: (n, dir) => vizinha(n, dir, tonalidade(n.t, p)) });
+    if (!p.barras?.some(b => b?.repetir || b?.casa?.length)) {
+      const desde = tempo.segundos(inicio), fim = lista.reduce((m, n) => Math.max(m, n.t + n.dur), desde);
+      return { fim: fim - desde, posicao: dec => tempo.posicao(desde + dec),
+        lista: lista.filter(n => n.x.t >= inicio).map(n => ({ ...n, t: n.t - desde })) };
+    }
+    const ordem = EX.ordemCompassos(p), de = ordem.indexOf(compassoDe(inicio, p)), trechos = [];
+    let pos = 0;
+    for (let i = Math.max(0, de); i < ordem.length; i++) {
+      const c = ordem[i], ini = i === de ? inicio : inicioCompasso(c, p), fim = inicioCompasso(c + 1, p);
+      const orig = tempo.segundos(ini), ate = tempo.segundos(fim), ultimo = trechos.at(-1);
+      if (ultimo && ultimo.ate === orig) ultimo.ate = ate;
+      else trechos.push({ orig, ate, pos });
+      pos += ate - orig;
+    }
+    const execucao = trechos.flatMap(seg => lista.filter(x => x.t >= seg.orig && x.t < seg.ate)
+      .map(x => ({ ...x, t: seg.pos + x.t - seg.orig, dur: Math.min(x.dur, seg.ate - x.t) })));
+    return { lista: execucao, fim: pos, posicao(dec) {
+      const s = trechos.findLast(x => x.pos <= dec) || trechos[0];
+      return s ? tempo.posicao(Math.min(s.ate, s.orig + dec - s.pos)) : inicio;
+    } };
+  }
+
   let geracao = 0;
   function tocar(deOnde) {
     if (!ctx || !E.p) return;
@@ -877,10 +1050,9 @@ const PARTITURA = (() => {
     E.tocando = { pendente: true }; renderBarra(); ctx.aoMudarTocando && ctx.aoMudarTocando();
     Promise.all(E.p.pautas.map(pt => OV.carregaInst(A, pt.inst))).then(() => {
       if (minha !== geracao || !E.tocando) return;
-      const { tempo, lista } = EX.eventos(E.p, { respeitaMudo: true, inicio: ini, vizinha });
-      const bus = motor.busMidi(), t0 = A.currentTime + 0.12, inicio = tempo.segundos(ini);
-      E.tocando = { t0, inicio, tempo, bus, fim: tempo.segundos(Math.max(fimNotas(), ini + 1)) - inicio,
-        lista, i: 0, timer: setInterval(agenda, 50) };
+      const plano = planoDaPartitura(E.p, { respeitaMudo: true, inicio: ini });
+      const bus = motor.busMidi(), t0 = A.currentTime + 0.12;
+      E.tocando = { ...plano, t0, bus, soando: new Set(), i: 0, timer: setInterval(agenda, 50) };
       agenda(); anima();
     });
   }
@@ -888,11 +1060,12 @@ const PARTITURA = (() => {
     const tk = E.tocando; if (!tk || tk.pendente) return;
     const { motor, A } = ctx, ate = A.currentTime + 0.8;
     while (tk.i < tk.lista.length) {
-      const it = tk.lista[tk.i], q = tk.t0 + it.t - tk.inicio;
+      const it = tk.lista[tk.i], q = tk.t0 + it.t;
       if (q > ate) break;
       tk.i++;
       if (q < A.currentTime - 0.03) continue;
-      const art = it.curto ? 'curto' : it.op.legato || it.op.sustenta ? 'sus' : undefined;
+      const tecnica = { pizzicato: 'pizz', tremolo: 'trem', arco: 'sus' }[it.tecnica];
+      const art = tecnica || (it.curto ? 'curto' : it.op.legato || it.op.sustenta ? 'sus' : undefined);
       motor.agendarNota(it.inst, it.n, q, it.dur, it.vel, tk.bus.entrada, -4, null, art, it.op);
     }
   }
@@ -911,12 +1084,17 @@ const PARTITURA = (() => {
     const tk = E.tocando; if (!tk || tk.pendente || !svg) return;
     const dec = ctx.A.currentTime - tk.t0;
     if (dec > tk.fim + 0.25) { parar(); return; }
-    const t = tk.tempo.posicao(tk.inicio + Math.max(0, dec)), c = Math.min(E.p.compassos - 1, compassoDe(t)), m = E.lay.porC[c], s = E.lay.sistemas[m.s];
+    const t = tk.posicao(Math.max(0, dec)), c = Math.min(E.p.compassos - 1, compassoDe(t)), m = E.lay.porC[c], s = E.lay.sistemas[m.s];
     let ag = svg.querySelector('.agulha'); if (!ag) ag = el('rect', { class: 'agulha', width: 2, rx: 1 }, svg);
     const x = xDe(Math.min(t, inicioCompasso(E.p.compassos) - 0.01));
     ag.setAttribute('x', x); ag.setAttribute('y', s.topo + SP); ag.setAttribute('height', s.fundo - s.topo - 2 * SP);
-    // acende só as notas perto de agora (a lista está em ordem)
-    for (let k = Math.max(0, tk.i - 200); k < tk.i; k++) { const n = tk.lista[k].x, es = ELS.get(n); if (es) for (const e of es) e.classList.toggle('soando', t >= n.t && t < n.t + n.d); }
+    const soando = new Set();
+    for (let k = Math.max(0, tk.i - 200); k < tk.i; k++) {
+      const n = tk.lista[k];
+      if (dec >= n.t && dec < n.t + n.dur) soando.add(n.x);
+    }
+    for (const n of new Set([...tk.soando, ...soando])) for (const e of ELS.get(n) || []) e.classList.toggle('soando', soando.has(n));
+    tk.soando = soando;
     const r = folhaEl.getBoundingClientRect(), ya = (s.topo - 20) * E.zoom, yb = (s.fundo + 20) * E.zoom, topoVis = folhaEl.scrollTop, fundoVis = topoVis + r.height - 40;
     if (ya < topoVis || yb > fundoVis) folhaEl.scrollTo({ top: Math.max(0, ya - 40 + paginaOffset()), behavior: 'smooth' });
     atualizaStatus(t);
@@ -1029,6 +1207,28 @@ const PARTITURA = (() => {
     }
   }
 
+  function leCasas(texto) {
+    return [...new Set((texto.match(/\d+/g) || []).map(Number).filter(n => n >= 1 && n <= 8))];
+  }
+  function marcaBarra(p, c, campos) {
+    if (!Number.isInteger(c) || c < 0 || c >= 100000 || !Object.keys(campos).length) return;
+    p.barras ||= [];
+    p.barras[c] = { ...p.barras[c], ...campos };
+  }
+  function registraMudanca(p, c, campos) {
+    const ls = p.mudancas || [];
+    p.mudancas = Array.from({ length: Math.max(ls.length, c + 1) }, (_, i) =>
+      i === c ? { ...ls[i], ...campos } : ls[i] || null);
+  }
+  function guardaAndamentos(p, mapa) {
+    const eventos = [...mapa.entries()].sort(([a], [b]) => a - b);
+    const primeiro = eventos[0]?.[1];
+    const alteracoes = eventos.filter(([t], i) => t > 0 && (i > 0 || primeiro !== p.bpm))
+      .filter(([, bpm], i, l) => bpm !== (i ? l[i - 1][1] : p.bpm));
+    if (alteracoes.length) p.andamentos = alteracoes.map(([t, bpm]) => ({ t, bpm }));
+  }
+  const ANDAMENTO_XML = s => `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${s.bpm}</per-minute></metronome></direction-type>${s.offset ? `<offset>${s.offset}</offset>` : ''}<sound tempo="${s.bpm}"/></direction>`;
+
   async function deMusicXML(entrada, nomeArq = 'Partitura') {
     const texto = typeof entrada === 'string' ? entrada : (new Uint8Array(entrada.slice(0, 2))[0] === 0x50 ? await lePartituraZip(entrada, 'mxl') : new TextDecoder().decode(entrada));
     const doc = new DOMParser().parseFromString(texto, 'application/xml');
@@ -1044,23 +1244,39 @@ const PARTITURA = (() => {
     for (const sp of raiz.querySelectorAll('part-list > score-part')) info.set(sp.getAttribute('id'), { nome: txt(sp, 'part-name') + ' ' + txt(sp, 'instrument-name'), prog: +txt(sp, 'midi-program') || 0 });
     const pautasImportadas = [];
     let compDef = null, armDef = null, bpm = null;
-    const comprimentos = [];
+    const comprimentos = [], andamentos = new Map();
     for (const parte of raiz.querySelectorAll(':scope > part')) {
       const inf = info.get(parte.getAttribute('id')) || { nome: '', prog: 0 }, inst = instDe(inf.nome, inf.prog);
       const pautas = new Map(); // staff -> { notas, clave }
       const pautaDe = st => { if (!pautas.has(st)) pautas.set(st, { notas: [], clave: null, direcoes: [], pausas: [] }); return pautas.get(st); };
-      let div = 1, transp = 0, base = 0, nominal = null;
+      let div = 1, transp = 0, base = 0, nominal = null, casa;
       [...parte.children].filter(c => c.nodeName === 'measure').forEach((med, mi) => {
         let pos = 0, maxPos = 0, ultIni = 0;
         const notasDoComp = [], direcoes = [], pausasOcultas = [], gracas = new Map();
+        const barras = {};
+        for (const barra of med.querySelectorAll(':scope > barline')) {
+          const repeticao = filho(barra, 'repeat'), ending = filho(barra, 'ending');
+          if (repeticao?.getAttribute('direction') === 'forward') barras.inicio = true;
+          if (repeticao?.getAttribute('direction') === 'backward') barras.repetir = Math.max(2, Math.min(8, +repeticao.getAttribute('times') || 2));
+          if (ending?.getAttribute('type') === 'start') casa = leCasas(ending.getAttribute('number') || '');
+        }
+        if (casa?.length) barras.casa = casa;
+        if (med.querySelector(':scope > barline > ending[type="stop"], :scope > barline > ending[type="discontinue"]')) casa = undefined;
+        marcaBarra(p, mi, barras);
         for (const el of med.children) {
           if (el.nodeName === 'attributes') {
             const d = +txt(el, 'divisions'); if (d) div = d;
-            const fifths = txt(el, 'key > fifths'); if (fifths !== '' && armDef == null) armDef = Math.max(-7, Math.min(7, +fifths));
+            const fifths = txt(el, 'key > fifths');
+            if (fifths !== '') {
+              const arm = Math.max(-7, Math.min(7, +fifths));
+              if (mi === 0 && armDef == null) armDef = arm;
+              else if (mi > 0 && Number.isFinite(arm) && p.mudancas?.[mi]?.armadura == null) registraMudanca(p, mi, { armadura: arm });
+            }
             const bt = +txt(el, 'time > beats'), bty = +txt(el, 'time > beat-type');
             if (bt > 0 && bty > 0) {
               nominal = bt * 16 / bty;
               if (compDef == null) { compDef = nominal / 4; p.formula = [bt, bty]; }
+              else if (mi > 0 && !p.mudancas?.[mi]?.formula) registraMudanca(p, mi, { formula: [bt, bty] });
             }
             const ch = el.querySelector('transpose'); if (ch) transp = (+txt(ch, 'chromatic') || 0) + 12 * (+txt(ch, 'octave-change') || 0);
             for (const cl of el.querySelectorAll('clef')) { const st = +cl.getAttribute('number') || 1, sg = txt(cl, 'sign'); if (sg === 'G' || sg === 'F') { const pp = pautaDe(st); if (!pp.clave) pp.clave = sg === 'G' ? 'sol' : 'fa'; } }
@@ -1068,7 +1284,14 @@ const PARTITURA = (() => {
           else if (el.nodeName === 'forward') { pos += (+txt(el, 'duration') || 0) * 4 / div; maxPos = Math.max(maxPos, pos); }
           else if (el.nodeName === 'direction' || el.nodeName === 'sound') {
             const so = el.nodeName === 'sound' ? el : el.querySelector('sound');
-            const tp = so && +so.getAttribute('tempo'); if (tp && bpm == null) bpm = tp;
+            const tp = so && +so.getAttribute('tempo');
+            const pm = +txt(el, 'metronome > per-minute'), un = txt(el, 'metronome > beat-unit');
+            const andamento = tp || pm * ({ half: 2, eighth: 0.5, whole: 4 }[un] || 1) * (el.querySelector('metronome > beat-unit-dot') ? 1.5 : 1);
+            if (Number.isFinite(andamento) && andamento > 0) {
+              const ponto = base + quantiza(pos + (+txt(el, ':scope > offset') || 0) * 4 / div);
+              if (!andamentos.has(ponto)) andamentos.set(ponto, andamento);
+              if (ponto === 0 && bpm == null) bpm = andamento;
+            }
             if (el.nodeName === 'direction') {
               const dinamica = el.querySelector('direction-type > dynamics')?.firstElementChild?.localName;
               const wedge = el.querySelector('direction-type > wedge');
@@ -1081,7 +1304,7 @@ const PARTITURA = (() => {
               if (tipo) direcoes.push({ tipo, numero: wedge ? 'w' + (wedge.getAttribute('number') || '1') : 'tempo',
                 pos: pos + (+txt(el, ':scope > offset') || 0) * 4 / div, pp: pautaDe(+txt(el, ':scope > staff') || 1) });
             }
-            if (!bpm) { const pm = +txt(el, 'metronome > per-minute'), un = txt(el, 'metronome > beat-unit'); if (pm) bpm = pm * ({ half: 2, eighth: 0.5, whole: 4 }[un] || 1) * (el.querySelector('metronome > beat-unit-dot') ? 1.5 : 1); }
+
           } else if (el.nodeName === 'note') {
             const voz = txt(el, ':scope > voice') || '1', st = +txt(el, ':scope > staff') || 1;
             const graca = filho(el, 'grace'), chaveGraca = st + ':' + voz;
@@ -1107,12 +1330,20 @@ const PARTITURA = (() => {
             for (const grupo of [ART_XML, ORN_XML]) for (const [tipo, tag] of Object.entries(grupo)) {
               if (el.querySelector('notations ' + tag)) marcas[EX.marcas[tipo][2]] = tipo;
             }
+            if (el.querySelector('notations breath-mark')) marcas.respiracao = 'respiracao';
+            if (el.querySelector('notations tremolo')) marcas.tecnica = 'tremolo';
+            const som = el.querySelector(':scope > play > other-play[type="tecnica"]')?.textContent;
+            if (som === 'arco' || som === 'pizzicato') marcas.tecnica = som;
+            const letras = [...el.querySelectorAll(':scope > lyric')].map((l, i) => ({
+              estrofe: +l.getAttribute('number') || i + 1, texto: [...l.querySelectorAll(':scope > text')].map(x => x.textContent).join(' '),
+              silaba: txt(l, 'syllabic') || 'single'
+            })).filter(l => l.texto);
             if (el.querySelector('notations > fermata')) marcas.pausa = 'fermata';
             const notasGraca = gracas.get(chaveGraca + ':' + ini);
             if (notasGraca?.includes(vizinha({ n, e: Math.sign(alter) || undefined }, 1, armDef || 0))) marcas.ornamento ||= 'apogiatura';
             const slurs = [...el.querySelectorAll('notations > slur')].map(s => [s.getAttribute('type'), s.getAttribute('number') || '1']);
             const ties = [...el.querySelectorAll(':scope > tie')].map(t => t.getAttribute('type'));
-            notasDoComp.push({ pp, ini, dur, n, alter, st, ties, voz, marcas, slurs });
+            notasDoComp.push({ pp, ini, dur, n, alter, st, ties, voz, marcas, slurs, letras });
           }
         }
         const padrao = nominal || (compDef || 4) * 4;
@@ -1128,6 +1359,7 @@ const PARTITURA = (() => {
           if (x.alter) nota.e = x.alter > 0 ? 1 : -1;
           if (Object.keys(x.marcas).length) nota.marcas = x.marcas;
           if (x.slurs.length) nota.slurs = x.slurs;
+          if (x.letras.length) nota.letras = x.letras;
           x.pp.notas.push(nota);
         }
         base += comprimentos[mi];
@@ -1135,7 +1367,9 @@ const PARTITURA = (() => {
       for (const st of [...pautas.keys()].sort((a, b) => a - b)) pautasImportadas.push({ ...pautas.get(st), inst });
     }
     guardaCompassosImportados(p, comprimentos, compDef || 4);
-    return montaPartitura(p, pautasImportadas, { comp: compDef, armadura: armDef, bpm, compassos: comprimentos.length });
+    montaPartitura(p, pautasImportadas, { comp: compDef, armadura: armDef, bpm, compassos: comprimentos.length });
+    guardaAndamentos(p, andamentos);
+    return p;
   }
 
   function juntaLigaduras(eventos) {
@@ -1147,6 +1381,7 @@ const PARTITURA = (() => {
         const anterior = ab.nota;
         anterior.d = nota.t + nota.d - anterior.t;
         if (nota.marcas) anterior.marcas = { ...anterior.marcas, ...nota.marcas };
+        if (nota.letras?.length && !anterior.letras?.length) anterior.letras = nota.letras;
         if (nota.slurs) anterior.slurs = [...(anterior.slurs || []), ...nota.slurs];
         if (ligaInicio) ab.antiga = ligaAntiga; else abertas.delete(chave);
       } else {
@@ -1158,14 +1393,18 @@ const PARTITURA = (() => {
   }
 
   function guardaCompassosImportados(p, comprimentos, comp) {
-    const ls = comprimentos.map(d => d === comp * 4 || d < PASSO_MIN ? null : d);
+    const ls = comprimentos.map((d, c) => {
+      const formula = mudancaNoCompasso(p, c, 'formula') || p.formula;
+      const nominal = formula ? formula[0] * 16 / formula[1] : comp * 4;
+      return d === nominal || d < PASSO_MIN ? null : d;
+    });
     while (ls.length && ls.at(-1) === null) ls.pop();
     if (ls.length) p.medidas = ls;
   }
 
   function montaPartitura(p, pautas, { comp, armadura, bpm, compassos }) {
     p.comp = comp || 4; p.armadura = armadura || 0;
-    p.bpm = Math.round(Math.max(20, Math.min(300, bpm || 100)));
+    p.bpm = Math.round(Math.max(20, Math.min(300, bpm || 100)) * 100) / 100;
     // Uma pauta do editor comporta acordes e notas sucessivas. Vozes sobrepostas ganham pautas próprias.
     const cabe = ns => {
       const l = [...ns].sort((a, b) => a.t - b.t);
@@ -1290,8 +1529,7 @@ const PARTITURA = (() => {
     const claves = [...score.querySelectorAll(':scope > Staff > Measure KeySig')];
     const armadura = claves.map(el => textoXML(el, 'accidental') ? numeroXML(el, 'accidental') : numeroXML(el, 'concertKey'))
       .find(k => Number.isInteger(k) && k >= -7 && k <= 7);
-    const bpm = [...score.querySelectorAll(':scope > Staff > Measure Tempo')]
-      .map(el => numeroXML(el, 'tempo') * 60).find(b => Number.isFinite(b) && b > 0);
+    const andamentos = new Map();
     // A duração de um compasso é comum às pautas, mesmo quando a indicação aparece em uma só.
     const medidas = pautas.map(st => [...st.querySelectorAll(':scope > Measure')]);
     const total = medidas.reduce((n, m) => Math.max(n, m.length), 0);
@@ -1299,7 +1537,14 @@ const PARTITURA = (() => {
     let formula = comp, base = 0;
     for (let i = 0; i < total; i++) {
       const mesmo = medidas.map(m => m[i]).filter(Boolean);
-      formula = mesmo.map(m => formulaMuseScore(m.querySelector('TimeSig'))).find(Boolean) || formula;
+      const sig = mesmo.map(m => m.querySelector('TimeSig')).find(formulaMuseScore);
+      formula = formulaMuseScore(sig) || formula;
+      if (i > 0 && sig) registraMudanca(p, i, { formula: [numeroXML(sig, 'sigN'), numeroXML(sig, 'sigD')] });
+      const key = mesmo.map(m => m.querySelector('KeySig')).find(Boolean);
+      if (i > 0 && key) {
+        const k = textoXML(key, 'accidental') ? numeroXML(key, 'accidental') : numeroXML(key, 'concertKey');
+        if (Number.isInteger(k) && k >= -7 && k <= 7) registraMudanca(p, i, { armadura: k });
+      }
       const len = mesmo.map(m => fracaoMuseScore(m.getAttribute('len') || '')).find(v => v > 0);
       const tamanho = (len ? len * 4 : formula) * div;
       tempos.push({ t: base, tamanho });
@@ -1307,6 +1552,29 @@ const PARTITURA = (() => {
     }
     const emPassos = t => quantiza(t * 4 / div);
     guardaCompassosImportados(p, tempos.map(m => emPassos(m.t + m.tamanho) - emPassos(m.t)), comp);
+    // Repetições podem ser duplicadas entre pautas. A primeira pauta que as contém define o percurso.
+    const mapaBarras = medidas.find(ms => ms.some(m => m.querySelector('startRepeat, endRepeat, Volta, Spanner[type="Volta"]'))) || [];
+    const casasAbertas = new Map();
+    for (const [mi, med] of mapaBarras.entries()) {
+      const inicio = med.querySelector('startRepeat'), repetir = med.querySelector('endRepeat');
+      if (inicio) marcaBarra(p, mi, { inicio: true });
+      if (repetir) marcaBarra(p, mi, { repetir: Math.max(2, Math.min(8, Number(repetir.textContent) || 2)) });
+      for (const fim of med.querySelectorAll('endSpanner[id]')) {
+        const anterior = casasAbertas.get(fim.getAttribute('id'));
+        if (anterior) {
+          for (let c = anterior.c; c < mi; c++) marcaBarra(p, c, { casa: anterior.casa });
+          casasAbertas.delete(fim.getAttribute('id'));
+        }
+      }
+      for (const volta of med.querySelectorAll('Volta, Spanner[type="Volta"]')) {
+        const casa = leCasas(volta.querySelector('endings')?.textContent || '');
+        if (!casa.length) continue;
+        marcaBarra(p, mi, { casa });
+        if (volta.hasAttribute('id')) casasAbertas.set(volta.getAttribute('id'), { c: mi, casa });
+        const tamanho = +volta.querySelector('next > location > measures')?.textContent || 0;
+        for (let c = mi + 1; c < Math.min(total, mi + tamanho); c++) marcaBarra(p, c, { casa });
+      }
+    }
     const importadas = [];
     for (const [si, st] of pautas.entries()) {
       const info = partes.get(st.getAttribute('id')) || { inst: 'acoustic_grand_piano' };
@@ -1317,8 +1585,8 @@ const PARTITURA = (() => {
         const vozes = [...med.querySelectorAll(':scope > voice')];
         if (legado && !vozes.length) vozes.push(med);
         for (const [iv, voz] of vozes.entries()) {
-          let pos = inicio, dinamica;
-          const tuplet = [], tupletLegado = new Map();
+          let pos = inicio, dinamica, tecnica;
+          const tuplet = [], tupletLegado = new Map(), ultimas = new Map();
           for (const el of voz.children) {
             const trilha = numeroXML(el, 'track');
             const v = legado && Number.isFinite(trilha) ? trilha % 4 : iv;
@@ -1326,6 +1594,23 @@ const PARTITURA = (() => {
               case 'Clef':
                 pp.clave ||= claveMuseScore(textoXML(el, 'concertClefType') || textoXML(el, 'transposingClefType'));
                 break;
+              case 'Tempo': {
+                const bpm = numeroXML(el, 'tempo') * 60, t = emPassos(pos);
+                if (Number.isFinite(bpm) && bpm > 0 && !andamentos.has(t)) andamentos.set(t, bpm);
+                break;
+              }
+              case 'Breath': {
+                const n = ultimas.get(v);
+                if (n) marcaXML(n, 'respiracao');
+                break;
+              }
+              case 'StaffText':
+              case 'SystemText': {
+                const tipo = textoXML(el, 'text').toLowerCase().replace(/\.$/, '');
+                if (/^pizz(?:icato)?$/.test(tipo)) tecnica = 'pizzicato';
+                else if (tipo === 'arco') tecnica = 'arco';
+                break;
+              }
               case 'Dynamic': {
                 const tipo = textoXML(el, 'subtype');
                 if (Object.hasOwn(EX.velocidades, tipo)) dinamica = tipo;
@@ -1359,6 +1644,12 @@ const PARTITURA = (() => {
                 if (!ticks) break;
                 const t = emPassos(pos), d = Math.max(PASSO_MIN, emPassos(pos + ticks) - t);
                 if (el.localName === 'Rest') pp.pausas.push({ t, fim: t + d, v, visivel: textoXML(el, 'visible') !== '0' });
+                const letras = [...el.querySelectorAll(':scope > Lyrics')].map(l => ({
+                  estrofe: (+textoXML(l, 'no') || 0) + 1, texto: textoXML(l, 'text'),
+                  silaba: textoXML(l, 'syllabic') || 'single'
+                })).filter(l => l.texto);
+                const articulacoes = [...el.querySelectorAll(':scope > Articulation > subtype')].map(a => a.textContent.trim());
+                let primeira = true;
                 if (el.localName === 'Chord') for (const no of el.querySelectorAll(':scope > Note')) {
                   const n = numeroXML(no, 'pitch'), tpc = numeroXML(no, 'tpc');
                   if (!Number.isInteger(n) || n < 0 || n > 127) continue;
@@ -1368,7 +1659,17 @@ const PARTITURA = (() => {
                     ligaInicio: ligaAntiga || spanners.some(s => filhoXML(s, 'next')),
                     ligaFim: spanners.some(s => filhoXML(s, 'prev')) };
                   if (Number.isFinite(tpc) && (tpc < 13 || tpc > 19)) nota.e = tpc < 13 ? -1 : 1;
+                  if (articulacoes.some(a => /fermata/i.test(a))) marcaXML(nota, 'fermata');
+                  if (articulacoes.some(a => /staccato/i.test(a))) marcaXML(nota, 'staccato');
+                  if (articulacoes.some(a => /tenuto/i.test(a))) marcaXML(nota, 'tenuto');
+                  if (filhoXML(el, 'Tremolo') || filhoXML(el, 'TremoloSingleChord')) marcaXML(nota, 'tremolo');
                   if (dinamica) { marcaXML(nota, dinamica); dinamica = undefined; }
+                  if (primeira) {
+                    if (letras.length) nota.letras = letras;
+                    if (tecnica) { marcaXML(nota, tecnica); tecnica = undefined; }
+                    ultimas.set(v, nota);
+                    primeira = false;
+                  }
                   pp.notas.push(nota);
                 }
                 pos += ticks;
@@ -1381,10 +1682,12 @@ const PARTITURA = (() => {
       pp.clave ||= info.clave;
       importadas.push(pp);
     }
-    return montaPartitura(p, importadas, { comp, armadura, bpm, compassos: tempos.length });
+    montaPartitura(p, importadas, { comp, armadura, bpm: andamentos.get(0), compassos: tempos.length });
+    guardaAndamentos(p, andamentos);
+    return p;
   }
 
-  const paraNotas = p => EX.eventos(p, { vizinha, exportando: true }).lista
+  const paraNotas = p => planoDaPartitura(p, { exportando: true }).lista
     .map(({ inst, n, t, dur, vel }) => ({ inst, n, t, dur, vel }));
   function expressoesDaPautaXML(pt) {
     const direcoes = [], slurs = new Map();
@@ -1420,9 +1723,8 @@ const PARTITURA = (() => {
   }
 
   function musicXML(p) {
-    const e = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'), k = p.armadura || 0;
+    const e = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
     let partes = '', lista = '';
-    const [tempos, unidade] = formulaDaPartitura(p);
     p.pautas.forEach((pt, pi) => {
       lista += `<score-part id="P${pi + 1}"><part-name>${e(OV.nomeInst(pt.inst))}</part-name><score-instrument id="P${pi + 1}-I1"><instrument-name>${e(OV.nomeInst(pt.inst))}</instrument-name></score-instrument><midi-instrument id="P${pi + 1}-I1"><midi-channel>${pi >= 9 ? pi + 2 : pi + 1}</midi-channel><midi-program>${((OV.INST[pt.inst] || [])[8] || 0) + 1}</midi-program></midi-instrument></score-part>`;
       let medidas = '';
@@ -1430,9 +1732,18 @@ const PARTITURA = (() => {
       const old = E.p; E.p = p;
       for (let c = 0; c < p.compassos; c++) {
         const ini = inicioCompasso(c), fim = inicioCompasso(c + 1), ac = acidentesDe(pt, c);
-        const irregular = fim - ini !== tc(p);
+        const [tempos, unidade] = formulaDaPartitura(p, c), k = tonalidade(ini, p), mudanca = p.mudancas?.[c];
+        const irregular = fim - ini !== tempos * 16 / unidade;
         let m = `<measure number="${c + 1}"${irregular ? ' implicit="yes"' : ''}>`;
         if (c === 0) m += `<attributes><divisions>${DIVISOES_XML}</divisions><key><fifths>${k}</fifths></key><time><beats>${tempos}</beats><beat-type>${unidade}</beat-type></time><clef><sign>${pt.clave === 'sol' ? 'G' : 'F'}</sign><line>${pt.clave === 'sol' ? 2 : 4}</line></clef></attributes>${pi === 0 ? `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${p.bpm}</per-minute></metronome></direction-type><sound tempo="${p.bpm}"/></direction>` : ''}`;
+        if (c > 0 && (mudanca?.armadura != null || mudanca?.formula)) {
+          m += `<attributes>${mudanca.armadura != null ? `<key><fifths>${k}</fifths></key>` : ''}${mudanca.formula ? `<time><beats>${tempos}</beats><beat-type>${unidade}</beat-type></time>` : ''}</attributes>`;
+        }
+        const barra = p.barras?.[c], casa = barra?.casa?.join(',');
+        const comeca = casa && p.barras?.[c - 1]?.casa?.join(',') !== casa;
+        const termina = casa && p.barras?.[c + 1]?.casa?.join(',') !== casa;
+        if (pi === 0 && (barra?.inicio || comeca)) m += `<barline location="left">${comeca ? `<ending number="${casa}" type="start"/>` : ''}${barra?.inicio ? '<repeat direction="forward"/>' : ''}</barline>`;
+        if (pi === 0) for (const a of p.andamentos || []) if (a.t >= ini && a.t < fim) m += ANDAMENTO_XML({ ...a, offset:(a.t - ini) / PASSO_MIN });
         for (const dir of direcoes) if (dir.t >= ini && (dir.t < fim || (dir.t === fim && c === p.compassos - 1))) {
           const acima = dir.xml.startsWith('<words>');
           m += `<direction placement="${acima ? 'above' : 'below'}"><direction-type>${dir.xml}</direction-type><offset>${(dir.t - ini) / PASSO_MIN}</offset></direction>`;
@@ -1456,19 +1767,28 @@ const PARTITURA = (() => {
             if (pq.primeiro) {
               tied += slurs.get(x)?.start || '';
               const arts = [x.marcas?.articulacao, x.marcas?.ataque].map(tipo => ART_XML[tipo]).filter(Boolean);
+              if (x.marcas?.respiracao && pq.ultimo) arts.push('breath-mark');
               if (arts.length) tied += '<articulations>' + arts.map(a => `<${a}/>`).join('') + '</articulations>';
               const orn = ORN_XML[x.marcas?.ornamento];
-              if (orn) tied += `<ornaments><${orn}/></ornaments>`;
+              if (orn || x.marcas?.tecnica === 'tremolo') tied += `<ornaments>${orn ? `<${orn}/>` : ''}${x.marcas?.tecnica === 'tremolo' ? '<tremolo type="single">3</tremolo>' : ''}</ornaments>`;
             }
             if (pq.ultimo) {
               tied += slurs.get(x)?.stop || '';
+              if (!pq.primeiro && x.marcas?.respiracao) tied += '<articulations><breath-mark/></articulations>';
               if (x.marcas?.pausa === 'fermata') tied += '<fermata/>';
             }
-            m += `<note>${i ? '<chord/>' : ''}<pitch><step>${LETRAS[g.letra]}</step>${g.alt ? `<alter>${g.alt}</alter>` : ''}<octave>${Math.floor(g.dd / 7)}</octave></pitch><duration>${v / PASSO_MIN}</duration>${tie}<type>${NOMES_FIG[baseFig(v)]}</type>${pontuada(v) ? '<dot/>' : ''}${a ? `<accidental>${a === G.sust ? 'sharp' : a === G.bemol ? 'flat' : 'natural'}</accidental>` : ''}${tied ? `<notations>${tied}</notations>` : ''}</note>`;
+            const letra = pq.primeiro ? (x.letras || []).map(l => {
+              const silaba = ['single', 'begin', 'middle', 'end'].includes(l.silaba) ? l.silaba : 'single';
+              return `<lyric number="${+l.estrofe || 1}"><syllabic>${silaba}</syllabic><text>${e(l.texto)}</text></lyric>`;
+            }).join('') : '';
+            const tecnica = pq.primeiro && ['arco', 'pizzicato'].includes(x.marcas?.tecnica)
+              ? `<play><other-play type="tecnica">${x.marcas.tecnica}</other-play></play>` : '';
+            m += `<note>${i ? '<chord/>' : ''}<pitch><step>${LETRAS[g.letra]}</step>${g.alt ? `<alter>${g.alt}</alter>` : ''}<octave>${Math.floor(g.dd / 7)}</octave></pitch><duration>${v / PASSO_MIN}</duration>${tie}<type>${NOMES_FIG[baseFig(v)]}</type>${pontuada(v) ? '<dot/>' : ''}${a ? `<accidental>${a === G.sust ? 'sharp' : a === G.bemol ? 'flat' : 'natural'}</accidental>` : ''}${tied ? `<notations>${tied}</notations>` : ''}${letra}${tecnica}</note>`;
           });
           q = t + v;
         }
         if (q < fim) pausa(q, fim);
+        if (pi === 0 && (barra?.repetir || termina)) m += `<barline location="right">${termina ? `<ending number="${casa}" type="stop"/>` : ''}${barra?.repetir ? `<repeat direction="backward" times="${barra.repetir}"/>` : ''}</barline>`;
         medidas += m + '</measure>';
       }
       E.p = old;
@@ -1617,8 +1937,19 @@ const PARTITURA = (() => {
   }
   function trocaCampo(ev) {
     const t = ev.target, d = t.dataset;
+    if (d.estrofeEditar && E.sel.size === 1) {
+      const [n] = E.sel, estrofe = +d.estrofeEditar, texto = t.value.trim(), anterior = n.letras?.find(l => l.estrofe === estrofe);
+      return editar(() => {
+        n.letras = (n.letras || []).filter(l => l.estrofe !== estrofe);
+        if (texto) n.letras.push({ ...anterior, estrofe, texto });
+        if (!n.letras.length) delete n.letras;
+      });
+    }
     if (d.campo === 'bpm') { E.p.bpm = Math.max(30, Math.min(260, +t.value || 100)); t.value = E.p.bpm; mudou(); desenha(); return; }
-    if (d.campo === 'comp') return editar(() => { E.p.comp = +t.value; E.p.formula = null; E.p.medidas = null; });
+    if (d.campo === 'comp') return editar(() => {
+      E.p.comp = +t.value; E.p.formula = null; E.p.medidas = null;
+      if (E.p.mudancas) E.p.mudancas = E.p.mudancas.map(m => m && ({ ...m, formula: null }));
+    });
     if (d.campo === 'armadura') return editar(() => { E.p.armadura = +t.value; for (const pt of E.p.pautas) for (const x of pt.notas) delete x.e; });
     if (d.inst !== undefined) { const pt = E.p.pautas[+d.inst]; return editar(() => { pt.inst = t.value; pt.clave = claveDe(t.value); OV.carregaInst(ctx.A, t.value); }); }
     if (d.clave !== undefined) return editar(() => { E.p.pautas[+d.clave].clave = t.value; });
@@ -1638,13 +1969,17 @@ const PARTITURA = (() => {
     const p = E.p, sel = [...E.sel], foco = document.activeElement && lado.contains(document.activeElement) ? document.activeElement.dataset.campo : null;
     let selHtml = '';
     if (sel.length) {
-      const k = p.armadura, um = sel.length === 1 ? sel[0] : null;
+      const um = sel.length === 1 ? sel[0] : null, k = tonalidade(um?.t ?? E.cursor.t, p);
+      const letras = um ? Array.from({ length: Math.min(12, Math.max(2, ...(um.letras || []).map(l => l.estrofe + 1))) }, (_, i) => {
+        const l = um.letras?.find(l => l.estrofe === i + 1);
+        return `<label class="ins-campo"><span>Estrofe ${i + 1}</span><input data-estrofe-editar="${i + 1}" value="${escH(l?.texto)}" maxlength="120"></label>`;
+      }).join('') : '';
       selHtml = `<section class="ins"><h3>Seleção</h3>
         <p class="ins-info">${um ? `<b>${nomeNota(um.n, um.e, k)}</b> · ${rotuloDur(um.d)} · compasso ${compassoDe(um.t) + 1}` : `<b>${sel.length} notas</b>`}</p>
         <div class="ins-grade"><button class="btn mini" id="pt-sel-sobe" title="Meio tom acima (↑)">+½ tom</button><button class="btn mini" id="pt-sel-desce" title="Meio tom abaixo (↓)">−½ tom</button>
           <button class="btn mini" id="pt-sel-oit-sobe" title="Oitava acima (Ctrl+↑)">+8ª</button><button class="btn mini" id="pt-sel-oit-desce" title="Oitava abaixo (Ctrl+↓)">−8ª</button>
           <button class="btn mini" id="pt-sel-copia" title="Copiar (Ctrl+C)">Copiar</button><button class="btn mini perigo" id="pt-sel-apaga">Apagar</button></div>
-        </section>
+        </section>${letras ? `<section class="ins"><h3>Letra</h3>${letras}</section>` : ''}
         <section class="ins"><h3>Expressão</h3>
           <p class="ins-dica">Para ligar uma frase ou mudar a intensidade ou o andamento ao longo dela, selecione o trecho com Shift+clique ou arraste um retângulo.</p>
           <div class="ins-grade">${Object.entries({ ...EX.marcas, ...EX.trechos }).map(([tipo, [nome, , cat]]) => {
@@ -1699,7 +2034,7 @@ const PARTITURA = (() => {
   }
   function atualizaStatus(tTocando) {
     const s = raizEl && raizEl.querySelector('#pt-status'); if (!s || !E.p) return;
-    const t = tTocando != null ? tTocando : E.cursor.t, c = compassoDe(t) + 1, tempo = Math.floor((t - inicioCompasso(c - 1)) / tempoDoCompasso()) + 1;
+    const t = tTocando != null ? tTocando : E.cursor.t, c = compassoDe(t) + 1, tempo = Math.floor((t - inicioCompasso(c - 1)) / tempoDoCompasso(E.p, c - 1)) + 1;
     const dica = E.modo === 'esc' ? 'Escrever: clique na pauta pra pôr a nota · arraste uma nota pra mexer · botão direito apaga · Esc volta a selecionar'
       : 'Selecionar: clique numa nota (Shift soma), arraste pra mudar altura e lugar, ou puxe um retângulo · duplo clique escreve ali';
     s.innerHTML = `<span class="st-pos">Compasso ${c} · tempo ${tempo}</span><span class="st-sel">${E.sel.size ? E.sel.size + ' selecionada' + (E.sel.size > 1 ? 's' : '') : ''}</span><span class="st-dica">${dica}</span>`;
@@ -1749,7 +2084,7 @@ const PARTITURA = (() => {
   // teclado MIDI, do PC ou da tela: no modo escrever, entra no cursor
   function entrada(n) {
     if (!E.p || E.modo !== 'esc') return false;
-    const nat = grafia(n, undefined, E.p.armadura);
+    const nat = grafia(n, undefined, tonalidade(E.cursor.t));
     insereNoCursor(n, nat.alt ? nat.alt : undefined);
     return true;
   }
@@ -1765,7 +2100,7 @@ const PARTITURA = (() => {
     get instAtual() { return E.p && E.modo === 'esc' && E.p.pautas[E.cursor.pauta] ? E.p.pautas[E.cursor.pauta].inst : null; },
     get aberta() { return E.p; }, get escrevendo() { return !!E.p && E.modo === 'esc'; }, get tocando() { return !!E.tocando; },
     // pros testes
-    _E: E, _layout: () => E.lay, _xDe: t => xDe(t), _yDe: (s, pi, dd) => yDe(s, pi, dd), _grafia: grafia, _desfaz: desfaz, _refaz: refaz
+    _plano: planoDaPartitura, _E: E, _layout: () => E.lay, _xDe: t => xDe(t), _yDe: (s, pi, dd) => yDe(s, pi, dd), _grafia: grafia, _desfaz: desfaz, _refaz: refaz
   };
 })();
 if (typeof module !== 'undefined') module.exports = PARTITURA;

@@ -100,5 +100,27 @@ assert.strictEqual(volta.notas.length, 3); assert.deepStrictEqual(volta.insts.so
   assert(xml.includes('<note print-object="no"><rest/><duration>24</duration>'));
   assert(!xml.includes('<note><rest/>'));
 }
+// A primeira casa toca antes do retorno, e a segunda substitui a primeira na volta.
+{
+  const X = require('../app/expressao.js'), P = require('../app/partitura.js'), p = P.nova();
+  p.bpm = 120; p.compassos = 4;
+  p.barras = [{ inicio: true }, { repetir: 2, casa: [1] }, { casa: [2] }];
+  p.andamentos = [{ t: 32, bpm: 60 }];
+  p.pautas[0].notas = [
+    { t: 0, d: 4, n: 60, letras: [{ estrofe: 1, silaba: 'begin', texto: 'Ou&' }], marcas: { tecnica: 'pizzicato', respiracao: 'respiracao' } },
+    { t: 16, d: 4, n: 62 }, { t: 32, d: 4, n: 64, marcas: { tecnica: 'arco' } }, { t: 48, d: 4, n: 65 }
+  ];
+  assert.deepStrictEqual(X.ordemCompassos(p), [0, 1, 0, 2, 3]);
+  const plano = P._plano(p);
+  assert.deepStrictEqual(plano.lista.map(n => n.n), [60, 62, 60, 64, 65]);
+  assert.deepStrictEqual(plano.lista.map(n => n.t), [0, 2, 4, 6, 10]);
+  assert.deepStrictEqual(plano.lista.map(n => n.tecnica), ['pizzicato', 'pizzicato', 'pizzicato', 'arco', 'arco']);
+  assert(plano.lista[0].dur < 0.5);
+  assert.strictEqual(plano.posicao(4), 0);
+  assert.deepStrictEqual(P._plano(p, { inicio: 16 }).lista.map(n => n.n), [62, 60, 64, 65]);
+  const xml = P.musicXML(p);
+  for (const tag of ['<repeat direction="forward"', '<repeat direction="backward"', '<ending number="1"', '<ending number="2"',
+    '<lyric number="1"><syllabic>begin</syllabic><text>Ou&amp;</text>', '<breath-mark/>', '<sound tempo="60"/>']) assert(xml.includes(tag), tag);
+}
 console.log('tudo certo: ' + notas + ' notas compostas, ' + Object.keys(OV.INST).length + ' instrumentos');
 process.exit(0);
