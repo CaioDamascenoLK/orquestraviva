@@ -296,6 +296,9 @@ const OV = (() => {
   // vibrato que a gente acrescenta (cents); gravação de orquestra já tem o dela, então ali é só um toque
   const VIBRATO = { cordas: [4, 10], vozes: [3, 8], madeiras: [3, 7], metais: [2, 4] };
   const SEM_VIBRATO = new Set(['clarinet', 'tuba', 'church_organ', 'bagpipe', 'harpsichord']);
+  // naipe: coral e cordas de sintetizador são uma gravação só; duas cópias atrasadas que oscilam um pouquinho
+  // (cada uma pra um lado) fazem soar como várias pessoas cantando/tocando juntas
+  const ENSEMBLE = new Set(['choir_aahs', 'voice_oohs', 'synth_choir', 'synth_strings_1', 'string_ensemble_1', 'string_ensemble_2']);
   class Voz {
     constructor(a, dest, inst, n, t, vel, fim, art = 'sus', opc = {}) {
       const cfg = INST[inst], fam = cfg[3], perc = fam === 'percussao' && !cfg[4];
@@ -306,6 +309,8 @@ const OV = (() => {
       this.sust = !!cfg[4] && (art === 'sus' || art === 'trem'); this.rel = art === 'curto' ? 0.15 : cfg[7];
       // fim de frase (ou antes de uma pausa): a nota vai esvaindo em vez de cortar
       if (opc.respira && this.sust) this.rel = Math.max(this.rel, opc.respira);
+      // tenuto e fermata: segura o som inteiro e solta sem pressa
+      if (opc.sustenta) this.rel = Math.max(this.rel, this.sust ? 0.7 : this.rel * 1.3);
       this.iniLoop = Math.max(0.5, this.buf.duration * 0.35);
       this.out = a.createGain();
       // força e distância viram cor: filtro passa-baixa por nota
@@ -319,6 +324,16 @@ const OV = (() => {
         expressao.gain.setValueAtTime(1, t);
         for (const [atraso, ganho] of opc.curva) if (atraso > 0) expressao.gain.linearRampToValueAtTime(ganho, t + atraso);
         ult.connect(expressao); ult = expressao;
+      }
+      if (ENSEMBLE.has(inst) && !am.orquestral && this.sust && a.createDelay && a.createStereoPanner && a.createOscillator) {
+        const soma = a.createGain(); soma.gain.value = 0.66; ult.connect(soma); this.lfos = [];
+        for (const [atraso, freq, lado] of [[0.013, 0.31, -0.6], [0.021, 0.44, 0.6]]) {
+          const dl = a.createDelay(0.06), lfo = a.createOscillator(), prof = a.createGain(), gg = a.createGain(), pn = a.createStereoPanner();
+          dl.delayTime.value = atraso + Math.random() * 0.004; lfo.frequency.value = freq * (0.85 + Math.random() * 0.3); prof.gain.value = 0.0024;
+          lfo.connect(prof); prof.connect(dl.delayTime); lfo.start(t); this.lfos.push(lfo);
+          gg.gain.value = 0.45; pn.pan.value = lado; ult.connect(dl); dl.connect(gg); gg.connect(pn); pn.connect(soma);
+        }
+        ult = soma;
       }
       const pan = PANORAMA[inst];
       if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan + (Math.random() - 0.5) * 0.06)); ult.connect(p); ult = p; }
@@ -382,6 +397,7 @@ const OV = (() => {
       const acaba = t + this.rel * 1.6 + 0.05;
       for (const s of this.fontes) try { s.stop(acaba); } catch {}
       if (this.lfo) try { this.lfo.stop(acaba); } catch {}
+      for (const l of this.lfos || []) try { l.stop(acaba + 0.1); } catch {}
     }
     // legato: a nota seguinte já começou, esta some por baixo dela (rápido, sem buraco)
     cortar(t) {
@@ -390,6 +406,7 @@ const OV = (() => {
       const acaba = t + 0.25;
       for (const s of this.fontes) try { s.stop(acaba); } catch {}
       if (this.lfo) try { this.lfo.stop(acaba); } catch {}
+      for (const l of this.lfos || []) try { l.stop(acaba + 0.1); } catch {}
       this.fim = t;
     }
   }
@@ -793,13 +810,16 @@ const OV = (() => {
 
     /* ---------- tocar ao vivo ---------- */
     vivoBus() { if (!this.aoVivo) this.aoVivo = barramento(this.a, this.mix, 1, 0.3); return this.aoVivo; }
-    notaOn(chave, inst, n, vel, vol = 1) {
+    // ajusta: no palco, nota fora da extensão vai pra oitava do instrumento (tuba no Dó central ficava fina e baixinha);
+    // na partitura e no estúdio a prévia toca a altura exata, como na reprodução
+    notaOn(chave, inst, n, vel, vol = 1, ajusta = false) {
       const a = this.a; if (!INST[inst]) return;
       this.notaOff(chave);
       if (!pronto(inst)) { carregaInst(a, inst); return; }
       const g = a.createGain(); g.gain.value = vol; g.connect(this.vivoBus().entrada);
       // A prévia e o teclado usam a altura da nota, como a reprodução da partitura.
-      const nn = Math.max(0, Math.min(127, n));
+      let nn = Math.max(0, Math.min(127, n));
+      if (ajusta) { const [lo, hi] = INST[inst]; if (hi - lo >= 12) { while (nn < lo - 2) nn += 12; while (nn > hi + 2) nn -= 12; } else nn = Math.max(lo - 5, Math.min(hi + 5, nn)); }
       const v = new Voz(a, g, inst, nn, a.currentTime + 0.005, vel, null);
       if (!v.ok) return;
       v.estender(a.currentTime + 1.2); v.g = g; v.criada = Date.now(); v.inst = inst; v.n = nn; v.t = a.currentTime; v.vel = vel;

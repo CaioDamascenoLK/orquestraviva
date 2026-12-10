@@ -113,7 +113,9 @@ const EXPRESSAO = (() => {
           alturas = Array.from({ length: pares * 2 + 1 }, (_, j) => j % 2 ? superior : x.n);
           proporcoes = alturas.map(() => 1 / alturas.length);
         } else if (marcasNota.ornamento === 'mordente') {
-          alturas = [x.n, inferior, x.n]; proporcoes = [0.2, 0.2, 0.6];
+          // mordente é rápido em qualquer andamento: ~70 ms por notinha (no máximo um quarto da nota)
+          const r = Math.min(0.07, dur / 4) / dur;
+          alturas = [x.n, inferior, x.n]; proporcoes = [r, r, 1 - 2 * r];
         } else if (marcasNota.ornamento === 'apogiatura') {
           alturas = [superior, x.n]; proporcoes = [0.5, 0.5];
         }
