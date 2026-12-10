@@ -8,110 +8,189 @@
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
-<header class="topo">
-  <div class="marca"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 25V9l16-4v16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="25" r="3.5" fill="currentColor"/><circle cx="22.5" cy="21" r="3.5" fill="currentColor"/></svg><b>Orquestra</b><span>Viva</span></div>
-  <nav class="modos" role="tablist"><button data-modo="palco" aria-pressed="true">Palco</button><button data-modo="partitura" aria-pressed="false">Partitura</button><button data-modo="estudio" aria-pressed="false">Estúdio</button></nav>
-  <div class="topo-acoes">
-    <button class="btn grav" id="gravar" title="Gravar o que está tocando (F9)"><i></i><span>Gravar</span></button>
-    <button class="btn" id="exportar" title="Gerar um arquivo que repete sem corte, pra jogos">Exportar pra jogo</button>
-    <button class="btn jogo" id="jogos" title="Deixar um jogo controlar a música ao vivo"><i></i>🎮 Jogos</button>
-    <label class="campo-mini" title="Pra onde o som vai"><span>Saída</span><select id="saida"><option value="">Padrão do sistema</option></select></label>
-    <label class="campo-mini vol"><span>Volume</span><input type="range" id="volume" min="0" max="100" value="85"></label>
-  </div>
-</header>
+<!-- ícones (traço de 1,75 px, desenhados pra este app) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-biblioteca" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
+    <symbol id="i-palco" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0"/></symbol>
+    <symbol id="i-partitura" viewBox="0 0 24 24"><path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><path d="M15 5v9.5"/><ellipse cx="12.6" cy="15" rx="2.6" ry="1.9" fill="currentColor" stroke="none" transform="rotate(-20 12.6 15)"/></symbol>
+    <symbol id="i-estudio" viewBox="0 0 24 24"><path d="M6 4v16M12 4v16M18 4v16"/><rect x="4" y="13" width="4" height="3" rx="1" fill="currentColor"/><rect x="10" y="7" width="4" height="3" rx="1" fill="currentColor"/><rect x="16" y="11" width="4" height="3" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-jogos" viewBox="0 0 24 24"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0z"/><path d="M12 16v5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+    <symbol id="i-pausa" viewBox="0 0 24 24"><rect x="7" y="5.5" width="3.5" height="13" rx="1" fill="currentColor" stroke="none"/><rect x="13.5" y="5.5" width="3.5" height="13" rx="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-parar" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5" fill="currentColor"/></symbol>
+    <symbol id="i-gravar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-exportar" viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></symbol>
+    <symbol id="i-teclado" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 6v12M12 6v12M16 6v12"/><path d="M6.5 6v6.5M10.5 6v6.5M14.5 6v6.5M18.5 6v6.5" stroke-width="2.6"/></symbol>
+    <symbol id="i-som" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+    <symbol id="i-mudo" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
+    <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-menos" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-fechar" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-cima" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+    <symbol id="i-baixo" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-seta" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+    <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M6 4l12 7.5-5.5 1.3-2.3 5.2z"/></symbol>
+    <symbol id="i-lapis" viewBox="0 0 24 24"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19z"/><path d="M13.5 7l3.5 3.5"/></symbol>
+    <symbol id="i-desfaz" viewBox="0 0 24 24"><path d="M9 7L4.5 11.5 9 16"/><path d="M5 11.5h9.5a5 5 0 0 1 0 10H11"/></symbol>
+    <symbol id="i-refaz" viewBox="0 0 24 24"><path d="M15 7l4.5 4.5L15 16"/><path d="M19 11.5H9.5a5 5 0 0 0 0 10H13"/></symbol>
+    <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12.5h8L17 7"/></symbol>
+    <symbol id="i-painel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M14.5 4.5v15"/></symbol>
+    <symbol id="i-estrela" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4L12 16.3 7.2 18.9l1-5.4-4-3.8 5.4-.7z"/></symbol>
+    <symbol id="i-compor" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></symbol>
+    <symbol id="i-tema" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol>
+    <symbol id="i-pasta" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2H10l2 2.5h6.5a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-busca" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+    <symbol id="i-pontos" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18" cy="12" r="1.4" fill="currentColor"/></symbol>
+    <symbol id="i-arquivo" viewBox="0 0 24 24"><path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"/><path d="M14 3.5V8h4"/></symbol>
+    <symbol id="i-loop" viewBox="0 0 24 24"><path d="M17 4l3 3-3 3"/><path d="M4 12V10a3 3 0 0 1 3-3h13"/><path d="M7 20l-3-3 3-3"/><path d="M20 12v2a3 3 0 0 1-3 3H4"/></symbol>
+    <symbol id="i-saida" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="2"/><circle cx="12" cy="14" r="3.2"/><circle cx="12" cy="7.5" r="1"/></symbol>
+  </defs>
+</svg>
 
-<main class="corpo">
-  <aside class="lateral">
-    <section class="bloco compor">
-      <h2>Compor uma música nova</h2>
-      <div class="humores" id="humores"></div>
-      <button class="btn pri grande" id="compor"><span class="dado">🎲</span> Compor</button>
-      <button class="btn grande tema-btn" id="tema"><span>🎵</span> <span id="tema-txt">Compor a partir do meu tema</span></button>
-      <p class="dica" id="tema-dica">Sorteia escala, andamento, acordes e instrumentos que combinam. Ou toque uma melodia curta (teclado MIDI, do PC ou o piano lá embaixo) e a orquestra desenvolve ela. Gostou? Salve com ★.</p>
+<div class="app">
+  <nav class="trilho" aria-label="Seções">
+    <div class="logo" title="Orquestra Viva"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 24V9.5l14-3.5v14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7.5" cy="24" r="3.2" fill="currentColor"/><circle cx="21.5" cy="20" r="3.2" fill="currentColor"/></svg></div>
+    <button data-vista="biblioteca" title="Biblioteca"><svg class="ic"><use href="#i-biblioteca"/></svg><span>Biblioteca</span></button>
+    <button data-vista="palco" title="Palco"><svg class="ic"><use href="#i-palco"/></svg><span>Palco</span></button>
+    <button data-vista="partitura" title="Partitura"><svg class="ic"><use href="#i-partitura"/></svg><span>Partitura</span></button>
+    <button data-vista="estudio" title="Estúdio"><svg class="ic"><use href="#i-estudio"/></svg><span>Estúdio</span></button>
+    <div class="trilho-fim">
+      <button id="jogos" title="Integração com jogos"><svg class="ic"><use href="#i-jogos"/></svg><span>Jogos</span><i class="ponto-vivo"></i></button>
+    </div>
+  </nav>
+
+  <header class="topo">
+    <div class="ctx"><span class="ctx-tipo" id="ctx-tipo">Orquestra Viva</span><b id="ctx-nome">Nada tocando</b></div>
+    <div class="transporte">
+      <button class="t-btn" id="t-tocar" title="Tocar / parar" disabled><svg class="ic"><use href="#i-play"/></svg></button>
+      <div class="t-visor"><span id="t-pos">--</span><span id="t-acorde"></span></div>
+    </div>
+    <div class="topo-dir">
+      <button class="btn grav" id="gravar" title="Gravar o que sair do som (F9)"><svg class="ic"><use href="#i-gravar"/></svg><span>Gravar</span></button>
+      <button class="btn" id="exportar" title="Gerar um loop sem emenda pra jogos"><svg class="ic"><use href="#i-loop"/></svg><span>Loop pra jogo</span></button>
+      <button class="ico" id="b-teclado" title="Teclado ao vivo"><svg class="ic"><use href="#i-teclado"/></svg></button>
+      <div class="menu-btn"><button class="ico" id="b-audio" title="Saída de áudio"><svg class="ic"><use href="#i-saida"/></svg></button>
+        <div class="menu menu-larga" id="m-audio" hidden><label class="campo"><span>Saída de áudio</span><select id="saida"><option value="">Padrão do sistema</option></select></label></div></div>
+      <div class="volume" title="Volume geral"><svg class="ic"><use href="#i-som"/></svg><input type="range" id="volume" min="0" max="100" value="85" aria-label="Volume geral"><canvas id="medidor" width="6" height="22"></canvas></div>
+    </div>
+  </header>
+
+  <main class="vistas">
+    <!-- BIBLIOTECA -->
+    <section class="vista" id="v-biblioteca">
+      <div class="pagina-vista">
+        <div class="bib-cab">
+          <div><h1>Biblioteca</h1><p class="sub">Composições, partituras, projetos do estúdio e arquivos MIDI.</p></div>
+          <div class="bib-acoes">
+            <label class="busca"><svg class="ic"><use href="#i-busca"/></svg><input id="busca" type="search" placeholder="Procurar"></label>
+            <button class="btn" id="abrir-midi"><svg class="ic"><use href="#i-pasta"/></svg><span>Abrir MIDI</span></button>
+            <button class="btn" id="nova-ptr"><svg class="ic"><use href="#i-partitura"/></svg><span>Nova partitura</span></button>
+            <button class="btn" id="novo-proj"><svg class="ic"><use href="#i-estudio"/></svg><span>Novo projeto</span></button>
+            <input type="file" id="arq-midi" accept=".mid,.midi,audio/midi" multiple hidden>
+          </div>
+        </div>
+
+        <section class="compor-card">
+          <div class="compor-txt"><h2>Compor</h2><p>A orquestra sorteia escala, andamento, acordes e instrumentos que combinam. Ou toque uma melodia curta e ela desenvolve o seu tema.</p></div>
+          <div class="compor-ctl">
+            <label class="campo"><span>Clima</span><select id="humor"></select></label>
+            <button class="btn pri" id="compor"><svg class="ic"><use href="#i-compor"/></svg><span>Compor</span></button>
+            <button class="btn" id="tema"><svg class="ic"><use href="#i-tema"/></svg><span id="tema-txt">A partir de um tema</span></button>
+          </div>
+        </section>
+
+        <div class="abas" role="tablist" id="bib-abas">
+          <button data-aba="musicas" aria-pressed="true">Músicas <span class="cont" id="c-musicas"></span></button>
+          <button data-aba="partituras" aria-pressed="false">Partituras <span class="cont" id="c-partituras"></span></button>
+          <button data-aba="projetos" aria-pressed="false">Projetos <span class="cont" id="c-projetos"></span></button>
+          <button data-aba="midi" aria-pressed="false">MIDI <span class="cont" id="c-midi"></span></button>
+        </div>
+        <div class="tabela" id="bib-lista"></div>
+      </div>
     </section>
-    <section class="bloco"><div class="bloco-cab"><h2>Projetos do estúdio</h2><button class="btn mini" id="novo-proj">+ Novo</button></div><div class="lista" id="projetos"></div></section>
-    <section class="bloco"><div class="bloco-cab"><h2>Partituras</h2><button class="btn mini" id="nova-ptr">+ Nova</button></div><div class="lista" id="partituras"></div></section>
-    <section class="bloco"><div class="bloco-cab"><h2>Peças MIDI</h2><button class="btn mini" id="abrir-midi">Abrir .mid</button></div><div class="lista" id="pecas"></div><input type="file" id="arq-midi" accept=".mid,.midi,audio/midi" multiple hidden></section>
-    <section class="bloco"><h2>Minhas músicas</h2><div class="lista" id="minhas"></div></section>
-    <section class="bloco"><h2>Prontas</h2><div class="lista" id="prontas"></div></section>
-    <section class="bloco" id="bloco-recentes" hidden><h2>Compostas agora</h2><div class="lista" id="recentes"></div></section>
-  </aside>
 
-  <section class="palco">
-    <div class="palco-topo">
-      <div class="titulo"><h1 id="nome">Escolha uma música</h1><p id="resumo">Ou toque em Compor pra ganhar uma nova.</p></div>
-      <div class="acoes">
-        <button class="btn icone" id="salvar" title="Salvar nas Minhas músicas" hidden>★</button>
-        <button class="btn icone" id="renomear" title="Renomear" hidden>✎</button>
-        <button class="btn" id="no-estudio" hidden title="Abrir no estúdio pra editar nota por nota">🎛 Estúdio</button>
-        <button class="btn" id="na-partitura" hidden title="Abrir como partitura pra ver e editar">🎼 Partitura</button>
-        <button class="btn" id="tocar" hidden>▶ Tocar</button>
-        <button class="btn" id="parar" hidden>■ Parar</button>
+    <!-- PALCO -->
+    <section class="vista" id="v-palco" hidden>
+      <div class="palco-vazio" id="palco-vazio">
+        <svg class="ic grande"><use href="#i-palco"/></svg>
+        <h2>Nada tocando</h2><p>Escolha uma música na Biblioteca ou componha uma nova.</p>
+        <div class="linha"><button class="btn pri" data-ir="compor"><svg class="ic"><use href="#i-compor"/></svg><span>Compor agora</span></button><button class="btn" data-vista="biblioteca"><svg class="ic"><use href="#i-biblioteca"/></svg><span>Abrir a Biblioteca</span></button></div>
       </div>
-    </div>
-
-    <div class="visual"><canvas id="tela"></canvas><div class="acorde" id="acorde"></div><div class="carregando" id="carregando" hidden>Afinando os instrumentos…</div></div>
-
-    <div class="tocador" id="tocador" hidden>
-      <button class="btn pri" id="mp-tocar">▶</button>
-      <span class="tempo" id="mp-pos">0:00</span>
-      <input type="range" id="mp-barra" min="0" max="1000" value="0" aria-label="Posição">
-      <span class="tempo" id="mp-dur">0:00</span>
-      <label class="campo-mini"><span>Velocidade</span><select id="mp-vel"><option value="0.5">0,5×</option><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option></select></label>
-    </div>
-
-    <div class="controles" id="controles">
-      <div class="sliders">
-        <label class="sl"><span>Tensão</span><input type="range" id="p-tensao" min="0" max="100" value="30"><output>30</output><small>quantos instrumentos entram</small></label>
-        <label class="sl"><span>Energia</span><input type="range" id="p-energia" min="0" max="100" value="50"><output>50</output><small>andamento e agitação</small></label>
-        <label class="sl"><span>Brilho</span><input type="range" id="p-brilho" min="0" max="100" value="60"><output>60</output><small>escuro ou brilhante</small></label>
+      <div class="palco" id="palco" hidden>
+        <div class="palco-cab">
+          <div class="palco-tit"><h1 id="nome"></h1><p id="resumo" class="sub"></p></div>
+          <div class="palco-acoes">
+            <button class="ico" id="salvar" title="Guardar na Biblioteca"><svg class="ic"><use href="#i-estrela"/></svg></button>
+            <button class="ico" id="renomear" title="Renomear"><svg class="ic"><use href="#i-lapis"/></svg></button>
+            <button class="btn" id="na-partitura"><svg class="ic"><use href="#i-partitura"/></svg><span>Partitura</span></button>
+            <button class="btn" id="no-estudio"><svg class="ic"><use href="#i-estudio"/></svg><span>Estúdio</span></button>
+          </div>
+        </div>
+        <div class="visual"><canvas id="tela"></canvas><div class="carregando" id="carregando" hidden><span class="roda"></span>Carregando os instrumentos</div></div>
+        <div class="tocador" id="tocador" hidden>
+          <span class="tempo" id="mp-pos">0:00</span>
+          <input type="range" id="mp-barra" min="0" max="1000" value="0" aria-label="Posição">
+          <span class="tempo" id="mp-dur">0:00</span>
+          <label class="campo inline"><span>Velocidade</span><select id="mp-vel"><option value="0.5">0,5×</option><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option></select></label>
+        </div>
+        <div class="macros" id="controles">
+          <label class="macro"><span>Tensão</span><input type="range" id="p-tensao" min="0" max="100" value="30"><output>30</output><small>quantos instrumentos entram</small></label>
+          <label class="macro"><span>Energia</span><input type="range" id="p-energia" min="0" max="100" value="50"><output>50</output><small>andamento e agitação</small></label>
+          <label class="macro"><span>Brilho</span><input type="range" id="p-brilho" min="0" max="100" value="60"><output>60</output><small>escuro ou brilhante</small></label>
+          <div class="pads">
+            <button class="pad" data-pad="virada" title="Prato, golpe e quatro compassos mais intensos"><b>Virada</b><kbd>V</kbd></button>
+            <button class="pad" data-pad="silencio" title="Um compasso de silêncio e volta com tudo"><b>Silêncio</b><kbd>B</kbd></button>
+            <button class="pad" data-pad="final" title="Termina com um acorde final"><b>Final</b><kbd>N</kbd></button>
+          </div>
+        </div>
+        <div class="camadas-cab"><h3>Camadas</h3><span class="sub">Calar, soltar e trocar o instrumento de cada parte.</span></div>
+        <div class="camadas" id="camadas"></div>
       </div>
-      <div class="pads">
-        <button class="pad" data-pad="virada" title="Prato, golpe e 4 compassos mais intensos (V)"><b>Virada</b><kbd>V</kbd></button>
-        <button class="pad" data-pad="silencio" title="Um compasso de silêncio e volta com tudo (B)"><b>Silêncio</b><kbd>B</kbd></button>
-        <button class="pad" data-pad="final" title="Termina a música com um acorde final (N)"><b>Final</b><kbd>N</kbd></button>
-      </div>
+    </section>
+
+    <section class="vista editor-ptr" id="partitura" hidden></section>
+    <section class="vista" id="estudio" hidden></section>
+  </main>
+
+  <footer class="teclado" id="teclado" hidden>
+    <div class="tec-cfg">
+      <label class="campo inline"><span>Instrumento</span><select id="av-inst"></select></label>
+      <label class="campo inline"><span>Volume</span><input type="range" id="av-vol" min="0" max="100" value="80"></label>
+      <label class="chk"><input type="checkbox" id="av-pc"><span>Teclado do computador</span></label>
+      <label class="chk"><input type="checkbox" id="av-escala"><span>Corrigir pra escala</span></label>
+      <span class="sub" id="av-midi"></span>
+      <span class="sub dir" id="av-dica"></span>
     </div>
-
-    <div class="camadas-cab"><h2>Camadas</h2><span class="dica">Clique pra calar ou soltar. Troque o instrumento no menu.</span></div>
-    <div class="camadas" id="camadas"></div>
-  </section>
-  <section class="partitura" id="partitura" hidden></section>
-  <section class="estudio" id="estudio" hidden></section>
-</main>
-
-<footer class="aovivo">
-  <div class="av-cfg">
-    <label class="campo-mini"><span>Tocar ao vivo com</span><select id="av-inst"></select></label>
-    <label class="campo-mini vol"><span>Volume</span><input type="range" id="av-vol" min="0" max="100" value="80"></label>
-    <label class="chk"><input type="checkbox" id="av-pc"><span>Teclado do PC</span></label>
-    <label class="chk"><input type="checkbox" id="av-escala"><span>Corrigir pra escala</span></label>
-    <span class="dica" id="av-midi"></span>
-  </div>
-  <div class="piano" id="piano"></div>
-  <p class="dica" id="av-dica"></p>
-</footer>
+    <div class="piano" id="piano"></div>
+  </footer>
+</div>
 
 <div class="modal" id="m-gravacao" hidden>
   <div class="caixa">
-    <h2>Gravação pronta</h2>
-    <p id="g-info"></p>
-    <div class="linha"><button class="btn pri" data-baixar="wav">Baixar WAV</button><button class="btn" data-baixar="mp3">Baixar MP3</button><button class="btn" data-baixar="mid">Baixar MIDI (.mid)</button><button class="btn" data-baixar="ptr">🎼 Abrir como partitura</button><button class="btn" data-baixar="est">🎛 Abrir no estúdio</button></div>
-    <p class="dica">O MIDI abre no FL Studio, Reaper, MuseScore e afins, com uma trilha por instrumento.</p>
-    <div class="linha fim"><button class="btn" data-fechar>Fechar</button></div>
+    <div class="caixa-cab"><h2>Gravação pronta</h2><button class="ico" data-fechar title="Fechar"><svg class="ic"><use href="#i-fechar"/></svg></button></div>
+    <p id="g-info" class="sub"></p>
+    <div class="grade-botoes">
+      <button class="btn pri" data-baixar="wav"><svg class="ic"><use href="#i-exportar"/></svg><span>WAV</span></button>
+      <button class="btn" data-baixar="mp3"><svg class="ic"><use href="#i-exportar"/></svg><span>MP3</span></button>
+      <button class="btn" data-baixar="mid"><svg class="ic"><use href="#i-arquivo"/></svg><span>MIDI</span></button>
+      <button class="btn" data-baixar="ptr"><svg class="ic"><use href="#i-partitura"/></svg><span>Abrir como partitura</span></button>
+      <button class="btn" data-baixar="est"><svg class="ic"><use href="#i-estudio"/></svg><span>Abrir no estúdio</span></button>
+    </div>
+    <p class="sub">O MIDI abre no FL Studio, Reaper, MuseScore e afins, com uma trilha por instrumento.</p>
   </div>
 </div>
 
 <div class="modal" id="m-exportar" hidden>
   <div class="caixa">
-    <h2>Exportar pra jogo</h2>
-    <p class="dica">Gera um arquivo que repete sem emenda: o fim encaixa no começo, então dá pra deixar em loop no jogo.</p>
+    <div class="caixa-cab"><h2>Loop pra jogo</h2><button class="ico" data-fechar title="Fechar"><svg class="ic"><use href="#i-fechar"/></svg></button></div>
+    <p class="sub">Um arquivo que repete sem emenda: o fim encaixa no começo.</p>
     <p><b id="e-musica"></b></p>
-    <label class="sl"><span>Duração</span><input type="range" id="e-voltas" min="1" max="8" value="2"><output id="e-dur"></output></label>
-    <label class="sl"><span>Tensão</span><input type="range" id="e-tensao" min="0" max="100" value="50"><output>50</output></label>
-    <label class="sl"><span>Energia</span><input type="range" id="e-energia" min="0" max="100" value="50"><output>50</output></label>
-    <label class="sl"><span>Brilho</span><input type="range" id="e-brilho" min="0" max="100" value="60"><output>60</output></label>
-    <div class="linha"><label class="chk"><input type="radio" name="e-fmt" value="wav" checked><span>WAV (loop perfeito)</span></label><label class="chk"><input type="radio" name="e-fmt" value="mp3"><span>MP3 (menor, pode ter um respiro no loop)</span></label></div>
+    <label class="macro"><span>Duração</span><input type="range" id="e-voltas" min="1" max="8" value="2"><output id="e-dur"></output></label>
+    <label class="macro"><span>Tensão</span><input type="range" id="e-tensao" min="0" max="100" value="50"><output>50</output></label>
+    <label class="macro"><span>Energia</span><input type="range" id="e-energia" min="0" max="100" value="50"><output>50</output></label>
+    <label class="macro"><span>Brilho</span><input type="range" id="e-brilho" min="0" max="100" value="60"><output>60</output></label>
+    <div class="linha"><label class="chk"><input type="radio" name="e-fmt" value="wav" checked><span>WAV (loop perfeito)</span></label><label class="chk"><input type="radio" name="e-fmt" value="mp3"><span>MP3 (menor; pode ter um respiro no loop)</span></label></div>
     <div class="barra" id="e-barra" hidden><i></i></div>
     <div class="linha fim"><button class="btn" data-fechar>Cancelar</button><button class="btn pri" id="e-ir">Gerar arquivo</button></div>
   </div>
@@ -119,16 +198,15 @@
 
 <div class="modal" id="m-jogos" hidden>
   <div class="caixa larga">
-    <h2>Trilha adaptativa pros seus jogos</h2>
-    <p>Com a Orquestra Viva aberta, o seu jogo manda na música ao vivo: troca de clima quando o chefe aparece, sobe a tensão quando a vida cai, dá uma virada quando abre a porta. A música muda sem corte, igual jogo grande.</p>
-    <p class="dica" id="j-status">Nenhum jogo mandou nada ainda.</p>
-    <div class="abas-cod" role="tablist"><button data-cod="js" aria-pressed="true">JavaScript (Rune Engine)</button><button data-cod="godot" aria-pressed="false">Godot</button><button data-cod="unity" aria-pressed="false">Unity</button><button data-cod="curl" aria-pressed="false">Qualquer coisa (HTTP)</button></div>
+    <div class="caixa-cab"><h2>Trilha adaptativa pra jogos</h2><button class="ico" data-fechar title="Fechar"><svg class="ic"><use href="#i-fechar"/></svg></button></div>
+    <p>Com a Orquestra Viva aberta, o jogo controla a música ao vivo: troca de clima quando o chefe aparece, sobe a tensão quando a vida cai, faz uma virada quando a porta abre. Tudo sem corte.</p>
+    <p class="sub" id="j-status">Nenhum jogo mandou nada ainda.</p>
+    <div class="abas" role="tablist"><button data-cod="js" aria-pressed="true">JavaScript</button><button data-cod="godot" aria-pressed="false">Godot</button><button data-cod="unity" aria-pressed="false">Unity</button><button data-cod="curl" aria-pressed="false">HTTP</button></div>
     <pre class="codigo" id="j-codigo"></pre>
-    <div class="linha"><button class="btn" id="j-copiar">Copiar</button><button class="btn" id="j-baixar">Baixar orquestra-viva.js</button><button class="btn" id="j-testar">Testar: tensão 90 + virada</button></div>
-    <details class="dica"><summary>Tudo que dá pra mandar</summary>
-      <p><b>musica</b>: nome ou id de uma música (pronta ou das Minhas), <code>compor</code> ou <code>compor:epico</code> pra compor uma nova, ou <code>null</code> pra parar · <b>tensao</b>, <b>energia</b>, <b>brilho</b>, <b>volume</b>: 0 a 100 · <b>pad</b>: <code>virada</code>, <code>silencio</code> ou <code>final</code> · <b>semente</b>: número, pra música composta sair sempre igual. Endereço: <code id="j-url"></code>/api/controle (POST com JSON ou GET com parâmetros). O estado atual sai em /api/estado.</p>
+    <div class="linha"><button class="btn" id="j-copiar">Copiar</button><button class="btn" id="j-baixar">Baixar orquestra-viva.js</button><button class="btn" id="j-testar">Testar: tensão 90 e virada</button></div>
+    <details class="sub"><summary>Tudo que dá pra mandar</summary>
+      <p><b>musica</b>: nome ou id de uma música, <code>compor</code> ou <code>compor:epico</code>, ou <code>null</code> pra parar · <b>tensao</b>, <b>energia</b>, <b>brilho</b>, <b>volume</b>: 0 a 100 · <b>pad</b>: <code>virada</code>, <code>silencio</code> ou <code>final</code> · <b>semente</b>: número, pra composição sair sempre igual. Endereço: <code id="j-url"></code>/api/controle (POST com JSON ou GET com parâmetros). O estado atual sai em /api/estado.</p>
     </details>
-    <div class="linha fim"><button class="btn" data-fechar>Fechar</button></div>
   </div>
 </div>
 

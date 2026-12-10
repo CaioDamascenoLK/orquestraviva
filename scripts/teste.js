@@ -28,5 +28,20 @@ assert.strictEqual(volta.notas.length, 3); assert.deepStrictEqual(volta.insts.so
   const r = MIDI.ler(new Uint8Array(b).buffer);
   assert.strictEqual(r.notas.length, 1); assert(Math.abs(r.notas[0].dur - 2) < 0.01, 'duração errada depois de sysex: ' + r.notas[0].dur);
 }
+// partitura: grafia, regras da pauta e MusicXML
+{
+  global.MIDI = MIDI; const P = require('../app/partitura.js');
+  const g = (n, e, k) => { const r = P._grafia(n, e, k); return 'CDEFGAB'[r.letra] + (r.alt > 0 ? '#' : r.alt < 0 ? 'b' : '') + Math.floor(r.dd / 7); };
+  assert.strictEqual(g(61, undefined, 0), 'C#4'); assert.strictEqual(g(61, undefined, -2), 'Db4'); assert.strictEqual(g(70, -1, 0), 'Bb4');
+  assert.strictEqual(g(60, undefined, 0), 'C4'); assert.strictEqual(g(71, undefined, -7), 'Cb5'); assert.strictEqual(g(71, undefined, 0), 'B4'); assert.strictEqual(g(65, 1, 0), 'E#4'); assert.strictEqual(g(59, -1, -7), 'Cb4');
+  // acorde com durações diferentes vira um acorde só; nota que invade a próxima é cortada; nada passa da barra
+  const p = P.deNotas([{ inst: 'flute', n: 72, t: 0, dur: 0.6 }, { inst: 'flute', n: 76, t: 0, dur: 0.3 }, { inst: 'flute', n: 74, t: 0.3, dur: 5 }], { bpm: 100 });
+  const ns = p.pautas[0].notas.map(x => [x.t, x.d, x.n]);
+  assert.deepStrictEqual(ns, [[0, 2, 72], [0, 2, 76], [2, 12, 74]], 'regras da pauta: ' + JSON.stringify(ns));
+  p.armadura = -1; p.pautas[0].notas.push({ t: 16, d: 4, n: 70 });
+  const xml = P.musicXML(p);
+  assert(xml.includes('<fifths>-1</fifths>') && xml.includes('<step>B</step><alter>-1</alter>'), 'MusicXML sem a armadura/bemol');
+  assert(!/<accidental>flat<\/accidental>/.test(xml.split('<measure number="2">')[1]), 'Si bemol em Fá maior não leva acidente');
+}
 console.log('tudo certo: ' + notas + ' notas compostas, ' + Object.keys(OV.INST).length + ' instrumentos');
 process.exit(0);

@@ -88,6 +88,7 @@ const ESTUDIO = (() => {
     Promise.all(E.p.canais.map(c => OV.carregaInst(A, c.inst))).then(() => {
       const g = grafo(A, motor.mix), spp = 60 / E.p.bpm / PPT;
       E.tocando = { g, t0: A.currentTime + 0.1 - de * spp, prox: de, spp, timer: setInterval(tick, 25) };
+      if (ctx.aoMudarTocando) setTimeout(ctx.aoMudarTocando, 0);
       tick(); desenhaTudo(); anima();
     });
   }
@@ -104,7 +105,7 @@ const ESTUDIO = (() => {
   }
   function parar(quieto) {
     const tk = E.tocando; if (!tk) return;
-    clearInterval(tk.timer); E.tocando = null;
+    clearInterval(tk.timer); E.tocando = null; if (ctx.aoMudarTocando) setTimeout(ctx.aoMudarTocando, 0);
     for (const n of Object.values(tk.g.canais)) { n.vol.gain.cancelScheduledValues(0); n.vol.gain.setTargetAtTime(0, ctx.A.currentTime, 0.05); }
     setTimeout(() => { for (const n of Object.values(tk.g.canais)) try { n.pan.disconnect(); } catch {} }, 1500);
     if (!quieto) desenhaTudo();
@@ -185,26 +186,27 @@ const ESTUDIO = (() => {
   /* ---------- tela ---------- */
   function montar(raiz, opcoes) {
     ctx = opcoes;
+    const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
     raiz.innerHTML = `
       <div class="es-topo">
-        <input class="pt-titulo" id="es-nome" maxlength="80" aria-label="Nome do projeto">
+        <input class="es-nome" id="es-nome" maxlength="80" aria-label="Nome do projeto">
         <div class="es-transporte">
-          <button class="btn pri" id="es-tocar" title="Tocar/parar (espaço)">▶</button>
+          <button class="btn" id="es-tocar" title="Tocar/parar (espaço)">${ic('play')}<span>Tocar</span></button>
           <div class="seg" role="group"><button data-esmodo="padrao" title="Tocar só o padrão escolhido, repetindo">Padrão</button><button data-esmodo="musica" title="Tocar a playlist inteira">Música</button></div>
-          <button class="btn grav" id="es-gravar" title="Gravar o que você tocar no canal escolhido"><i></i>Gravar</button>
-          <label class="campo-mini"><span>BPM</span><input type="number" id="es-bpm" min="40" max="240"></label>
+          <button class="btn grav" id="es-gravar" title="Gravar o que você tocar no canal escolhido">${ic('gravar')}<span>Gravar</span></button>
+          <label class="campo inline"><span>BPM</span><input type="number" id="es-bpm" min="40" max="240"></label>
           <span class="es-pos" id="es-pos">1.1</span>
         </div>
-        <div class="pt-acoes"><button class="btn" id="es-wav">WAV</button><button class="btn" id="es-mid">MIDI</button><button class="btn" id="es-ptr">🎼 Partitura</button></div>
+        <div class="es-acoes"><button class="btn" id="es-wav">${ic('exportar')}<span>WAV</span></button><button class="btn" id="es-mid">${ic('arquivo')}<span>MIDI</span></button><button class="btn" id="es-ptr">${ic('partitura')}<span>Partitura</span></button></div>
       </div>
       <div class="es-corpo">
         <section class="es-rack">
-          <div class="es-cab"><label class="campo-mini"><span>Padrão</span><select id="es-padrao"></select></label><button class="btn mini" id="es-npadrao" title="Padrão novo">+</button><button class="btn mini" id="es-clone" title="Duplicar">⧉</button><select id="es-tam" aria-label="Tamanho do padrão" title="Compassos do padrão"></select></div>
+          <div class="es-cab"><label class="campo inline"><span>Padrão</span><select id="es-padrao"></select></label><button class="ico" id="es-npadrao" title="Padrão novo">${ic('mais')}</button><button class="ico" id="es-clone" title="Duplicar padrão"><svg class="ic" aria-hidden="true"><use href="#i-biblioteca"/></svg></button><select id="es-tam" aria-label="Tamanho do padrão" title="Compassos do padrão"></select></div>
           <div class="es-canais" id="es-canais"></div>
-          <div class="es-cab"><select id="es-ninst" aria-label="Instrumento do canal novo"></select><button class="btn mini" id="es-ncanal">+ Canal</button></div>
+          <div class="es-cab"><select id="es-ninst" aria-label="Instrumento do canal novo"></select><button class="btn" id="es-ncanal">${ic('mais')}<span>Canal</span></button></div>
         </section>
         <section class="es-area">
-          <div class="abas-cod" role="tablist"><button data-esaba="piano">Piano roll</button><button data-esaba="playlist">Playlist</button><button data-esaba="mixer">Mixer</button>
+          <div class="abas" role="tablist"><button data-esaba="piano">Piano roll</button><button data-esaba="playlist">Playlist</button><button data-esaba="mixer">Mixer</button>
             <span class="es-dicas" id="es-dicas"></span></div>
           <div class="es-painel" id="es-painel-piano"><div class="es-rolo-caixa" id="es-rolo-caixa"><canvas id="es-rolo"></canvas></div></div>
           <div class="es-painel" id="es-painel-playlist" hidden><div class="es-pl-lado" id="es-pl-lado"></div><div class="es-rolo-caixa"><canvas id="es-pl"></canvas></div></div>
@@ -248,12 +250,12 @@ const ESTUDIO = (() => {
     }
   }
   async function exportaWav(b) {
-    const txt = b.textContent; b.disabled = true; b.textContent = 'Gerando…';
+    const sp = b.querySelector('span'), txt = sp.textContent; b.disabled = true; sp.textContent = 'Gerando…';
     try {
       const buf = await renderizar(E.modo);
       ctx.baixar(GRAVAR.wav([buf.getChannelData(0), buf.getChannelData(1)], buf.sampleRate), E.p.nome + '.wav');
     } catch (e) { ctx.toast('Não deu: ' + e.message, true); }
-    b.textContent = txt; b.disabled = false;
+    sp.textContent = txt; b.disabled = false;
   }
   function mexe(ev) {
     const t = ev.target, d = t.dataset;
@@ -273,7 +275,7 @@ const ESTUDIO = (() => {
   function renderTopo() {
     if (document.activeElement !== $('#es-nome')) $('#es-nome').value = E.p.nome;
     $('#es-bpm').value = E.p.bpm;
-    $('#es-tocar').textContent = E.tocando ? '■' : '▶';
+    $('#es-tocar').innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-${E.tocando ? 'parar' : 'play'}"/></svg><span>${E.tocando ? 'Parar' : 'Tocar'}</span>`; $('#es-tocar').classList.toggle('on', !!E.tocando);
     $('#es-gravar').classList.toggle('on', E.gravando);
     $$('[data-esmodo]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.esmodo === E.modo)));
     $$('[data-esaba]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.esaba === E.aba)));
@@ -303,7 +305,7 @@ const ESTUDIO = (() => {
       <label class="es-knob"><span>Pan</span><input type="range" min="-1" max="1" step="0.01" value="${c.pan}" data-esmix="pan" data-canal="${i}"><output>${fmtMix('pan', c.pan)}</output></label>
       <label class="es-knob"><span>Eco</span><input type="range" min="0" max="1" step="0.01" value="${c.sala}" data-esmix="sala" data-canal="${i}"><output>${fmtMix('sala', c.sala)}</output></label>
       <label class="es-knob"><span>Agudo</span><input type="range" min="0" max="1" step="0.01" value="${c.corte}" data-esmix="corte" data-canal="${i}"><output>${fmtMix('corte', c.corte)}</output></label>
-      <div class="es-ms"><button class="${c.mudo ? 'on' : ''}" data-esmudo="${i}">M</button><button class="${c.solo ? 'on' : ''}" data-essolo="${i}">S</button><button data-estira="${i}" title="Tirar canal">✕</button></div>
+      <div class="es-ms"><button class="${c.mudo ? 'on' : ''}" data-esmudo="${i}">M</button><button class="${c.solo ? 'on' : ''}" data-essolo="${i}">S</button><button data-estira="${i}" title="Tirar canal"><svg class="ic" aria-hidden="true"><use href="#i-fechar"/></svg></button></div>
     </div>`).join('');
     $$('[data-esinst]', p).forEach(s => { s.value = E.p.canais[+s.dataset.esinst].inst; });
   }
@@ -444,6 +446,8 @@ const ESTUDIO = (() => {
     // rola o piano roll pra mostrar as notas (ou o meio do instrumento)
     setTimeout(() => { const cx = $('#es-rolo-caixa'); if (!cx) return; const ns = Object.values(padraoAtual().notas).flat(); const alvo = ns.length ? ns.reduce((s, x) => s + x.n, 0) / ns.length : canalAtual().nota; cx.scrollTop = Math.max(0, (119 - alvo) * E.rolo.alt - cx.clientHeight / 2); }, 30);
   }
-  return { get instCanal() { return E.p && E.p.canais[E.canal] ? E.p.canais[E.canal].inst : null; }, montar, abrir, novo, deNotas, deMusica, entrada, tecla, parar, desenhaTudo, get aberto() { return E.p; }, get tocando() { return !!E.tocando; } };
+  // notas (em segundos) de um projeto qualquer, sem abrir ele
+  function notasDoProjeto(p) { const velho = E.p, vp = E.padrao; E.p = p; E.padrao = 0; try { return paraNotas('musica'); } finally { E.p = velho; E.padrao = vp; } }
+  return { notasDoProjeto, get instCanal() { return E.p && E.p.canais[E.canal] ? E.p.canais[E.canal].inst : null; }, montar, abrir, novo, deNotas, deMusica, entrada, tecla, parar, desenhaTudo, get aberto() { return E.p; }, get tocando() { return !!E.tocando; } };
 })();
 if (typeof module !== 'undefined') module.exports = ESTUDIO;
